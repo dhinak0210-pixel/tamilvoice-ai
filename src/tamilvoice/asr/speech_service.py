@@ -221,7 +221,10 @@ class SpeechService:
             "beam_size": resolved_beam,
             "vad_filter": resolved_vad,
             "chunk_length": self.config.chunk_length_sec,
+            "condition_on_previous_text": False,
         }
+        if resolved_task == "transcribe" and resolved_lang == "ta":
+            transcribe_kwargs["initial_prompt"] = "தமிழ் உரையாடல்."
         if resolved_vad:
             transcribe_kwargs["vad_parameters"] = self.config.vad_parameters
 
