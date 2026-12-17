@@ -404,7 +404,7 @@
     );
 
     try {
-      const res = await fetchWithTimeout(endpoint, { method: "POST", body: formData });
+      const res = await fetchWithTimeout(endpoint, { method: "POST", body: formData }, 300000);
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `Request failed (${res.status}).`);
       renderResults(data);
