@@ -1,0 +1,32 @@
+# Version control & local virtual environments
+.git/
+.github/
+.venv/
+venv/
+
+# Data, outputs, reports, and tests
+data/
+outputs/
+reports/
+tests/
+mlruns/
+mlruns.db
+
+# Secrets & environment files
+.env
+.env.*
+
+# Audio files
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.webm
+*.m4a
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

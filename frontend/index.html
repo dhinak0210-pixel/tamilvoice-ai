@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TamilVoice AI — Tamil Speech &amp; Translation Studio</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d4ed8'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='sans-serif' font-size='34' font-weight='700'%3E%E0%AE%A4%3C/text%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">த</div>
+        <div>
+          <h1>TamilVoice AI</h1>
+          <p class="subtitle">Local Tamil Speech Transcription &amp; English Translation</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button
+          id="themeToggleBtn"
+          type="button"
+          class="btn btn-outline btn-sm"
+          aria-label="Toggle dark mode"
+          aria-pressed="false"
+        >
+          Dark Mode
+        </button>
+        <div id="healthBadge" class="health-badge health-loading" role="status" aria-live="polite">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="healthText">Checking API...</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Mode Selector -->
+      <nav class="mode-tabs" role="tablist" aria-label="Processing modes">
+        <button
+          type="button"
+          class="mode-tab active"
+          role="tab"
+          aria-selected="true"
+          data-mode="transcribe"
+        >
+          Tamil Voice Transcription
+        </button>
+        <button
+          type="button"
+          class="mode-tab"
+          role="tab"
+          aria-selected="false"
+          data-mode="translate_audio"
+        >
+          Tamil Speech to English
+        </button>
+        <button
+          type="button"
+          class="mode-tab"
+          role="tab"
+          aria-selected="false"
+          data-mode="translate_text"
+        >
+          Tamil Text to English
+        </button>
+      </nav>
+
+      <!-- Input Card -->
+      <section class="card input-card" aria-labelledby="inputHeading">
+        <div class="card-header">
+          <h2 id="inputHeading">Audio Input</h2>
+          <span id="limitHint" class="hint-text">Max 25 MB &bull; WAV, MP3, OGG, WEBM, FLAC, M4A</span>
+        </div>
+
+        <!-- Audio Input Panel -->
+        <div id="audioInputPanel">
+          <div class="input-grid">
+            <div
+              id="dropZone"
+              class="drop-zone"
+              tabindex="0"
+              role="button"
+              aria-label="Upload audio file by clicking or dragging and dropping"
+            >
+              <input
+                id="audioFileInput"
+                type="file"
+                accept=".wav,.mp3,.ogg,.webm,.flac,.m4a,audio/*"
+                hidden
+              />
+              <div class="drop-icon" aria-hidden="true">&#127908;</div>
+              <p class="drop-title">Drag &amp; drop an audio file here</p>
+              <p class="drop-sub">or <span class="link-like">browse your device</span></p>
+            </div>
+
+            <div class="recorder-box">
+              <p class="recorder-title">Microphone Recording</p>
+              <p id="recorderStatus" class="recorder-status" aria-live="polite">
+                Ready to record Tamil speech
+              </p>
+              <div class="recorder-actions">
+                <button id="recordBtn" type="button" class="btn btn-secondary">
+                  Start Recording
+                </button>
+                <button id="stopRecordBtn" type="button" class="btn btn-danger" hidden>
+                  Stop (<span id="recordTimer">00:00</span>)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="audioPreviewBox" class="audio-preview" hidden>
+            <div class="audio-preview-meta">
+              <strong id="audioFileName">recording.webm</strong>
+              <span id="audioFileSize" class="hint-text"></span>
+              <button id="clearAudioBtn" type="button" class="btn-text">Remove</button>
+            </div>
+            <audio id="audioPlayer" controls preload="metadata"></audio>
+          </div>
+        </div>
+
+        <!-- Text Input Panel -->
+        <div id="textInputPanel" hidden>
+          <div class="text-toolbar">
+            <label for="tamilTextInput" class="sr-only">Tamil text to translate</label>
+            <button id="sampleTextBtn" type="button" class="btn-text">Insert Sample Tamil</button>
+            <span id="charCount" class="hint-text">0 / 5000</span>
+          </div>
+          <textarea
+            id="tamilTextInput"
+            class="tamil-textarea"
+            rows="5"
+            maxlength="5000"
+            placeholder="தமிழ் உரையை இங்கே உள்ளிடவும்... (Enter Tamil text here)"
+          ></textarea>
+        </div>
+
+        <!-- Controls Row -->
+        <div class="controls-row">
+          <div class="control-group" id="modelSelectorGroup">
+            <label for="modelSizeSelect">ASR Model</label>
+            <select id="modelSizeSelect">
+              <option value="small" selected>small (Recommended)</option>
+              <option value="base">base (Faster)</option>
+              <option value="tiny">tiny (Fastest)</option>
+            </select>
+          </div>
+
+          <div class="control-group" id="strategySelectorGroup" hidden>
+            <label for="strategySelect">Translation Strategy</label>
+            <select id="strategySelect">
+              <option value="cascade" selected>Cascade (Whisper + NLLB-200)</option>
+              <option value="whisper_direct">Whisper Direct</option>
+              <option value="both">Both (Compare)</option>
+            </select>
+          </div>
+
+          <div class="action-row">
+            <button id="resetBtn" type="button" class="btn btn-outline">
+              Clear / Reset
+            </button>
+            <button id="submitBtn" type="button" class="btn btn-primary">
+              Transcribe Audio
+            </button>
+          </div>
+        </div>
+
+        <!-- Progress & Error -->
+        <div id="loadingBanner" class="status-banner loading-banner" role="status" aria-live="polite" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="loadingText">Processing request locally...</span>
+        </div>
+
+        <div id="errorBanner" class="status-banner error-banner" role="alert" hidden>
+          <span id="errorText"></span>
+          <button id="dismissErrorBtn" type="button" class="btn-text" aria-label="Dismiss error">&times;</button>
+        </div>
+      </section>
+
+      <!-- Results Section -->
+      <section id="resultsSection" class="results-section" aria-live="polite" hidden>
+        <div class="results-toolbar">
+          <div id="metaPills" class="meta-pills"></div>
+          <div class="export-actions">
+            <button id="downloadTxtBtn" type="button" class="btn btn-outline btn-sm">Download .txt</button>
+            <button id="downloadJsonBtn" type="button" class="btn btn-outline btn-sm">Download .json</button>
+          </div>
+        </div>
+
+        <div class="results-grid">
+          <article id="tamilOutputCard" class="card output-card">
+            <div class="card-header">
+              <h3>Original Tamil Transcript</h3>
+              <button id="copyTamilBtn" type="button" class="btn btn-outline btn-sm">Copy Tamil</button>
+            </div>
+            <p id="tamilOutputText" class="output-text tamil-text"></p>
+          </article>
+
+          <article id="englishOutputCard" class="card output-card" hidden>
+            <div class="card-header">
+              <h3>English Translation</h3>
+              <button id="copyEnglishBtn" type="button" class="btn btn-outline btn-sm">Copy English</button>
+            </div>
+            <p id="englishOutputText" class="output-text"></p>
+            <div id="whisperDirectBox" class="direct-compare" hidden>
+              <h4>Whisper Direct Comparison</h4>
+              <p id="whisperDirectText" class="output-text"></p>
+            </div>
+          </article>
+        </div>
+
+        <article id="segmentsCard" class="card segments-card" hidden>
+          <div class="card-header">
+            <h3>Timestamped Segments</h3>
+          </div>
+          <ul id="segmentsList" class="segments-list"></ul>
+        </article>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>TamilVoice AI &mdash; 100% local, privacy-preserving speech &amp; translation inference.</p>
+    </footer>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# TamilVoice AI — Model & Audio Configuration
+# Zero-budget CPU-optimized defaults for AMD Ryzen 5 / 12 GiB RAM
+
+asr:
+  default_model_size: small
+  supported_models:
+    - tiny
+    - base
+    - small
+  model_id_prefix: "faster-whisper-"
+  language: ta
+  default_task: transcribe
+  device: cpu
+  compute_type: int8
+  cpu_threads: 4
+  num_workers: 1
+  beam_size: 5
+  vad_filter: true
+  vad_parameters:
+    min_silence_duration_ms: 500
+  chunk_length_sec: 30
+
+audio:
+  target_sample_rate: 16000
+  target_channels: 1
+  max_upload_mb: 25
+  max_duration_sec: 300
+  min_duration_sec: 0.1
+  long_audio_threshold_sec: 30.0
+  chunk_duration_sec: 30.0
+  chunk_overlap_sec: 2.0
+  supported_extensions:
+    - .wav
+    - .mp3
+    - .ogg
+    - .webm
+    - .flac
+    - .m4a

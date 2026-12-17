@@ -1,0 +1,98 @@
+{
+  "dataset_name": "tamilvoice_bilingual_eval_v1",
+  "description": "Manually reviewed Tamil-to-English evaluation pairs for TamilVoice AI translation benchmarking (distinct from ASR training splits).",
+  "source_lang": "tam_Taml",
+  "target_lang": "eng_Latn",
+  "examples": [
+    {
+      "id": "eval_01",
+      "domain": "greetings",
+      "tamil": "வணக்கம், நீங்கள் எப்படி இருக்கிறீர்கள்?",
+      "reference_english": "Hello, how are you?"
+    },
+    {
+      "id": "eval_02",
+      "domain": "weather",
+      "tamil": "இன்று வானிலை மிகவும் நன்றாக உள்ளது.",
+      "reference_english": "The weather is very good today."
+    },
+    {
+      "id": "eval_03",
+      "domain": "language",
+      "tamil": "எனக்கு தமிழ் மொழி மிகவும் பிடிக்கும்.",
+      "reference_english": "I like the Tamil language very much."
+    },
+    {
+      "id": "eval_04",
+      "domain": "travel",
+      "tamil": "ரயில் நிலையம் எங்கே இருக்கிறது?",
+      "reference_english": "Where is the train station?"
+    },
+    {
+      "id": "eval_05",
+      "domain": "travel",
+      "tamil": "நான் நாளை சென்னைக்குச் செல்கிறேன்.",
+      "reference_english": "I am going to Chennai tomorrow."
+    },
+    {
+      "id": "eval_06",
+      "domain": "geography",
+      "tamil": "தமிழ்நாடு இந்தியாவின் தென்பகுதியில் உள்ள ஒரு மாநிலம் ஆகும்.",
+      "reference_english": "Tamil Nadu is a state located in the southern part of India."
+    },
+    {
+      "id": "eval_07",
+      "domain": "daily_life",
+      "tamil": "காலை உணவு சாப்பிட்டாயா?",
+      "reference_english": "Did you eat breakfast?"
+    },
+    {
+      "id": "eval_08",
+      "domain": "education",
+      "tamil": "மாணவர்கள் நூலகத்தில் அமைதியாகப் படித்துக் கொண்டிருக்கிறார்கள்.",
+      "reference_english": "The students are studying quietly in the library."
+    },
+    {
+      "id": "eval_09",
+      "domain": "technology",
+      "tamil": "செயற்கை நுண்ணறிவு பல துறைகளில் புதிய மாற்றங்களை உருவாக்குகிறது.",
+      "reference_english": "Artificial intelligence is creating new changes in many fields."
+    },
+    {
+      "id": "eval_10",
+      "domain": "health",
+      "tamil": "தினமும் போதுமான அளவு தண்ணீர் குடிப்பது உடலுக்கு நல்லது.",
+      "reference_english": "Drinking enough water every day is good for the body."
+    },
+    {
+      "id": "eval_11",
+      "domain": "work",
+      "tamil": "கூட்டம் காலை பத்து மணிக்கு தொடங்கும்.",
+      "reference_english": "The meeting will start at ten o'clock in the morning."
+    },
+    {
+      "id": "eval_12",
+      "domain": "shopping",
+      "tamil": "இந்தப் புத்தகத்தின் விலை எவ்வளவு?",
+      "reference_english": "How much does this book cost?"
+    },
+    {
+      "id": "eval_13",
+      "domain": "nature",
+      "tamil": "மழை பெய்ததால் காற்று குளிர்ச்சியாக இருக்கிறது.",
+      "reference_english": "Because it rained, the air is cool."
+    },
+    {
+      "id": "eval_14",
+      "domain": "family",
+      "tamil": "என் தங்கை மருத்துவக் கல்லூரியில் படிக்கிறாள்.",
+      "reference_english": "My younger sister studies at a medical college."
+    },
+    {
+      "id": "eval_15",
+      "domain": "agriculture",
+      "tamil": "விவசாயிகள் அதிகாலையில் வயலுக்குச் சென்றார்கள்.",
+      "reference_english": "The farmers went to the field early in the morning."
+    }
+  ]
+}

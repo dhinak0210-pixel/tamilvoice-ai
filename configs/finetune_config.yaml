@@ -1,0 +1,44 @@
+# TamilVoice AI — Whisper LoRA Fine-Tuning Configuration
+# Zero-budget PEFT LoRA setup: automatic fp16 on CUDA, fp32 on CPU.
+
+model:
+  default_model_id: "openai/whisper-small"
+  supported_models:
+    - "openai/whisper-tiny"
+    - "openai/whisper-small"
+  language: "ta"
+  task: "transcribe"
+
+lora:
+  r: 16
+  lora_alpha: 32
+  target_modules:
+    - "q_proj"
+    - "v_proj"
+  lora_dropout: 0.05
+  bias: "none"
+
+dataset:
+  name: "google/fleurs"
+  config_name: "ta_in"
+  train_split: "train"
+  eval_split: "test"
+  text_field: "transcription"
+  streaming: true
+
+training:
+  output_dir: "outputs/whisper-ta-lora"
+  report_path: "reports/finetune_results.json"
+  per_device_train_batch_size: 8
+  per_device_eval_batch_size: 4
+  gradient_accumulation_steps: 2
+  learning_rate: 1.0e-4
+  warmup_steps: 50
+  max_steps: 500
+  gradient_checkpointing: true
+  fp16: "auto" # true on CUDA, false (fp32) on CPU
+  eval_steps: 100
+  save_steps: 100
+  logging_steps: 25
+  generation_max_length: 225
+  seed: 42

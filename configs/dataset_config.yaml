@@ -1,0 +1,61 @@
+# TamilVoice AI — Dataset & Audio Validation Configuration
+
+datasets:
+  fleurs:
+    hf_repo: "google/fleurs"
+    config_name: "ta_in"
+    license: "cc-by-4.0"
+    gated: false
+    splits:
+      - "train"
+      - "validation"
+      - "test"
+    text_column: "transcription"
+    raw_text_column: "raw_transcription"
+
+  common_voice:
+    source: "Mozilla Data Collective (https://datacollective.mozillafoundation.org)"
+    hf_repo_status: "redirected_to_mozilla_data_collective_oct_2025"
+    language_code: "ta"
+    tsv_filename: "validated.tsv"
+    clips_dir: "clips"
+    speaker_column: "client_id"
+    text_column: "sentence"
+
+audio:
+  target_sample_rate: 16000
+  target_channels: 1
+  target_subtype: "PCM_16"
+  allowed_extensions:
+    - ".wav"
+    - ".flac"
+    - ".mp3"
+    - ".ogg"
+    - ".m4a"
+    - ".webm"
+  min_duration_sec: 0.5
+  max_duration_sec: 30.0
+  silence_rms_threshold: 1.0e-4
+  clipping_peak_threshold: 0.999
+  max_clipping_ratio: 0.01
+  max_file_size_mb: 25.0
+
+text:
+  unicode_normalization: "NFC"
+  strip_whitespace: true
+  collapse_whitespace: true
+  min_chars: 1
+
+splitting:
+  train_ratio: 0.8
+  val_ratio: 0.1
+  test_ratio: 0.1
+  seed: 42
+  speaker_column: "speaker_id"
+  enforce_speaker_disjoint: true
+
+privacy:
+  private_raw_dir: "data/private"
+  processed_dir: "data/processed"
+  allow_push_private_to_hub: false
+  redact_paths_in_logs: true

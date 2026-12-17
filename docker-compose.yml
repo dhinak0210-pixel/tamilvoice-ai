@@ -1,0 +1,24 @@
+services:
+  tamilvoice-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tamilvoice-ai:local
+    container_name: tamilvoice-api
+    ports:
+      - "8000:8000"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      ASR_DEVICE: "cpu"
+      ASR_COMPUTE_TYPE: "int8"
+      DEFAULT_ASR_MODEL: "small"
+      PRELOAD_ASR: "false"
+      PRELOAD_TRANSLATION: "false"
+      HF_HOME: "/home/appuser/.cache/huggingface"
+    volumes:
+      - tamilvoice_hf_cache:/home/appuser/.cache/huggingface
+    restart: unless-stopped
+
+volumes:
+  tamilvoice_hf_cache:

@@ -1,0 +1,33 @@
+# TamilVoice AI — Translation Configuration
+# Primary open-source Tamil -> English translation model for zero-budget CPU inference.
+
+model:
+  model_id: "facebook/nllb-200-distilled-600M"
+  source_lang: "tam_Taml"
+  target_lang: "eng_Latn"
+  device: "cpu"
+  torch_dtype: "float32"
+  low_cpu_mem_usage: true
+  lazy_load: true
+
+generation:
+  max_new_tokens: 256
+  num_beams: 4
+  no_repeat_ngram_size: 3
+  early_stopping: true
+
+limits:
+  max_input_chars: 5000
+  batch_size: 8
+
+language_codes:
+  ta: "tam_Taml"
+  en: "eng_Latn"
+
+audio_translation:
+  default_strategy: "cascade"
+  supported_strategies:
+    - "cascade"
+    - "whisper_direct"
+    - "both"
+  default_asr_model_size: "small"

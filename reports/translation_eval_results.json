@@ -1,0 +1,368 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-17T03:24:37.093879+00:00",
+    "dataset_name": "tamilvoice_bilingual_eval_v1",
+    "eval_file": "/home/dhina/Low-Resource Speech Transcription/configs/bilingual_eval.json",
+    "model_id": "facebook/nllb-200-distilled-600M",
+    "source_lang": "tam_Taml",
+    "target_lang": "eng_Latn",
+    "device": "cpu",
+    "num_beams": 4,
+    "max_new_tokens": 256,
+    "num_examples": 15
+  },
+  "metrics": {
+    "sacrebleu": 45.1415,
+    "sacrebleu_signature": "BLEU = 45.14 78.8/55.3/42.0/32.9 (BP = 0.911 ratio = 0.915 hyp_len = 118 ref_len = 129)",
+    "chrf": 67.687,
+    "chrf_signature": "chrF2 = 67.69"
+  },
+  "latency": {
+    "model_load_sec": 9.7501,
+    "total_inference_sec": 45.8403,
+    "mean_per_example_sec": 3.056,
+    "min_per_example_sec": 2.1392,
+    "max_per_example_sec": 4.3809
+  },
+  "human_review_checklist_rubric": {
+    "criteria": [
+      "Meaning preservation (1-5): Does the English output preserve the full Tamil meaning without omissions or hallucinations?",
+      "Fluency (1-5): Is the English output grammatical and natural?",
+      "Terminology & named entities: Are names, places, and domain terms translated or transliterated accurately?"
+    ],
+    "total_items": 15,
+    "reviewed_items": 0
+  },
+  "examples": [
+    {
+      "id": "eval_01",
+      "domain": "greetings",
+      "tamil_input": "வணக்கம், நீங்கள் எப்படி இருக்கிறீர்கள்?",
+      "reference_english": "Hello, how are you?",
+      "predicted_english": "Hi, how are you?",
+      "latency_sec": 2.3754,
+      "sentence_chrf": 66.3698,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_02",
+      "domain": "weather",
+      "tamil_input": "இன்று வானிலை மிகவும் நன்றாக உள்ளது.",
+      "reference_english": "The weather is very good today.",
+      "predicted_english": "Today the weather is very good.",
+      "latency_sec": 2.6923,
+      "sentence_chrf": 78.6547,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_03",
+      "domain": "language",
+      "tamil_input": "எனக்கு தமிழ் மொழி மிகவும் பிடிக்கும்.",
+      "reference_english": "I like the Tamil language very much.",
+      "predicted_english": "I love the Tamil language.",
+      "latency_sec": 2.7663,
+      "sentence_chrf": 59.3608,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_04",
+      "domain": "travel",
+      "tamil_input": "ரயில் நிலையம் எங்கே இருக்கிறது?",
+      "reference_english": "Where is the train station?",
+      "predicted_english": "Where is the train station?",
+      "latency_sec": 2.4641,
+      "sentence_chrf": 100.0,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_05",
+      "domain": "travel",
+      "tamil_input": "நான் நாளை சென்னைக்குச் செல்கிறேன்.",
+      "reference_english": "I am going to Chennai tomorrow.",
+      "predicted_english": "I am going to Chennai tomorrow.",
+      "latency_sec": 2.8232,
+      "sentence_chrf": 100.0,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_06",
+      "domain": "geography",
+      "tamil_input": "தமிழ்நாடு இந்தியாவின் தென்பகுதியில் உள்ள ஒரு மாநிலம் ஆகும்.",
+      "reference_english": "Tamil Nadu is a state located in the southern part of India.",
+      "predicted_english": "Tamil Nadu is a state in southern India.",
+      "latency_sec": 4.3809,
+      "sentence_chrf": 54.9914,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_07",
+      "domain": "daily_life",
+      "tamil_input": "காலை உணவு சாப்பிட்டாயா?",
+      "reference_english": "Did you eat breakfast?",
+      "predicted_english": "Have you had breakfast?",
+      "latency_sec": 2.1392,
+      "sentence_chrf": 52.3325,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_08",
+      "domain": "education",
+      "tamil_input": "மாணவர்கள் நூலகத்தில் அமைதியாகப் படித்துக் கொண்டிருக்கிறார்கள்.",
+      "reference_english": "The students are studying quietly in the library.",
+      "predicted_english": "Students are quietly studying in the library.",
+      "latency_sec": 3.3593,
+      "sentence_chrf": 71.3452,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_09",
+      "domain": "technology",
+      "tamil_input": "செயற்கை நுண்ணறிவு பல துறைகளில் புதிய மாற்றங்களை உருவாக்குகிறது.",
+      "reference_english": "Artificial intelligence is creating new changes in many fields.",
+      "predicted_english": "Artificial intelligence is making new changes in many fields.",
+      "latency_sec": 3.6244,
+      "sentence_chrf": 86.5553,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_10",
+      "domain": "health",
+      "tamil_input": "தினமும் போதுமான அளவு தண்ணீர் குடிப்பது உடலுக்கு நல்லது.",
+      "reference_english": "Drinking enough water every day is good for the body.",
+      "predicted_english": "Drinking enough water every day is good for your body.",
+      "latency_sec": 3.5583,
+      "sentence_chrf": 86.1397,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_11",
+      "domain": "work",
+      "tamil_input": "கூட்டம் காலை பத்து மணிக்கு தொடங்கும்.",
+      "reference_english": "The meeting will start at ten o'clock in the morning.",
+      "predicted_english": "The meeting begins at ten in the morning.",
+      "latency_sec": 3.3286,
+      "sentence_chrf": 52.2282,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_12",
+      "domain": "shopping",
+      "tamil_input": "இந்தப் புத்தகத்தின் விலை எவ்வளவு?",
+      "reference_english": "How much does this book cost?",
+      "predicted_english": "What is the price of this book?",
+      "latency_sec": 2.6851,
+      "sentence_chrf": 31.1683,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_13",
+      "domain": "nature",
+      "tamil_input": "மழை பெய்ததால் காற்று குளிர்ச்சியாக இருக்கிறது.",
+      "reference_english": "Because it rained, the air is cool.",
+      "predicted_english": "The air is cold because it is raining.",
+      "latency_sec": 3.3517,
+      "sentence_chrf": 52.1426,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_14",
+      "domain": "family",
+      "tamil_input": "என் தங்கை மருத்துவக் கல்லூரியில் படிக்கிறாள்.",
+      "reference_english": "My younger sister studies at a medical college.",
+      "predicted_english": "My sister is in medical school.",
+      "latency_sec": 2.8101,
+      "sentence_chrf": 28.4754,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    },
+    {
+      "id": "eval_15",
+      "domain": "agriculture",
+      "tamil_input": "விவசாயிகள் அதிகாலையில் வயலுக்குச் சென்றார்கள்.",
+      "reference_english": "The farmers went to the field early in the morning.",
+      "predicted_english": "Farmers went to the fields early in the morning.",
+      "latency_sec": 3.4814,
+      "sentence_chrf": 84.1778,
+      "human_review": {
+        "meaning_preservation": {
+          "scale": "1-5 (1=completely wrong, 3=partial meaning, 5=exact meaning)",
+          "score": null
+        },
+        "fluency": {
+          "scale": "1-5 (1=incoherent, 3=understandable with errors, 5=natural English)",
+          "score": null
+        },
+        "terminology_and_named_entities_ok": null,
+        "review_status": "pending_human_review",
+        "notes": ""
+      }
+    }
+  ]
+}

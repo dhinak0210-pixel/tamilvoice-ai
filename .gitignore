@@ -1,0 +1,32 @@
+# Virtual environments & Python caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets & environment files
+.env
+.env.*
+
+# Private audio, raw datasets & model/training outputs
+data/private/
+data/raw/
+outputs/
+mlruns/
+mlruns.db
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.webm
+*.m4a
+
+# OS / Editor
+.DS_Store
+Thumbs.db
