@@ -334,6 +334,21 @@
     }
   }
 
+  async function fetchWithTimeout(url, options, timeoutMs = 120000) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("Request timed out. The server may still be downloading a model or stopped.");
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
   async function submitRequest() {
     hideError();
 
@@ -345,7 +360,7 @@
       }
       setLoading(true, "Translating Tamil text to English...");
       try {
-        const res = await fetch("/api/translate/text", {
+        const res = await fetchWithTimeout("/api/translate/text", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text, source_lang: "ta", target_lang: "en" }),
@@ -389,7 +404,7 @@
     );
 
     try {
-      const res = await fetch(endpoint, { method: "POST", body: formData });
+      const res = await fetchWithTimeout(endpoint, { method: "POST", body: formData });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `Request failed (${res.status}).`);
       renderResults(data);
