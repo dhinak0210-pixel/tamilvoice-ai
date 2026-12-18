@@ -214,7 +214,15 @@ class TamilTranslatorService:
                 torch_dtype = dtype_map.get(self.config.torch_dtype.lower(), torch.float32)
 
                 logger.info("Loading translation model: %s", self.config.model_id)
-                tokenizer = AutoTokenizer.from_pretrained(self.config.model_id)
+                revision = (
+                    "refs/pr/3"
+                    if self.config.model_id == "Helsinki-NLP/opus-mt-dra-en"
+                    else None
+                )
+                tok_kwargs: dict[str, Any] = {}
+                if revision:
+                    tok_kwargs["revision"] = revision
+                tokenizer = AutoTokenizer.from_pretrained(self.config.model_id, **tok_kwargs)
                 if hasattr(tokenizer, "src_lang"):
                     tokenizer.src_lang = self.config.source_lang
 
@@ -222,6 +230,9 @@ class TamilTranslatorService:
                 model_kwargs: dict[str, Any] = {
                     "low_cpu_mem_usage": self.config.low_cpu_mem_usage,
                 }
+                if revision:
+                    model_kwargs["revision"] = revision
+                    model_kwargs["use_safetensors"] = True
                 if "dtype" in sig.parameters:
                     model_kwargs["dtype"] = torch_dtype
                 elif "torch_dtype" in sig.parameters:
@@ -247,7 +258,7 @@ class TamilTranslatorService:
             except Exception as exc:
                 logger.exception("Failed to load translation model %s", self.config.model_id)
                 raise TranslationError(
-                    f"Translation model unavailable: {exc}",
+                    "Translation model is currently unavailable.",
                     error_code="MODEL_UNAVAILABLE",
                     status_code=503,
                 ) from exc
