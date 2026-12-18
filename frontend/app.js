@@ -193,11 +193,8 @@
       const data = await res.json();
       state.maxUploadMb = data.max_upload_mb || 25;
       els.limitHint.textContent = `Max ${state.maxUploadMb} MB \u2022 WAV, MP3, OGG, WEBM, FLAC, M4A`;
-      els.healthBadge.className = "health-badge health-ok";
-      els.healthText.textContent = `API Ready (${data.asr_model}, ${data.device})`;
     } catch (_err) {
-      els.healthBadge.className = "health-badge health-error";
-      els.healthText.textContent = "API Offline";
+      // Keep default upload limit hint if health check fails
     }
   }
 
