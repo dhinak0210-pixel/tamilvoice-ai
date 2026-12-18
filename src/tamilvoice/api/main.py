@@ -319,7 +319,7 @@ def create_app(
         request: Request,
         file: Annotated[UploadFile, File(...)],
         model_size: Annotated[str | None, Form()] = None,
-        beam_size: Annotated[int, Form()] = 5,
+        beam_size: Annotated[int, Form()] = 1,
         vad_filter: Annotated[bool, Form()] = True,
     ) -> TranscribeResponse:
         """Transcribe uploaded Tamil audio into Tamil script."""
@@ -399,7 +399,7 @@ def create_app(
         file: Annotated[UploadFile, File(...)],
         strategy: Annotated[str, Form()] = "cascade",
         model_size: Annotated[str | None, Form()] = None,
-        beam_size: Annotated[int, Form()] = 5,
+        beam_size: Annotated[int, Form()] = 1,
         vad_filter: Annotated[bool, Form()] = True,
     ) -> AudioTranslateResponse:
         """Translate Tamil speech to English using cascade, whisper_direct, or both."""

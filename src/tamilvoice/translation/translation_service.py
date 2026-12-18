@@ -88,9 +88,9 @@ class TranslationConfig:
     low_cpu_mem_usage: bool = True
     lazy_load: bool = True
     max_new_tokens: int = 256
-    num_beams: int = 4
+    num_beams: int = 1
     no_repeat_ngram_size: int = 3
-    early_stopping: bool = True
+    early_stopping: bool = False
     max_input_chars: int = 5000
     batch_size: int = 8
     language_codes: dict[str, str] = field(
@@ -229,6 +229,8 @@ class TamilTranslatorService:
                 )
                 if self.config.device and self.config.device != "cpu":
                     model = model.to(self.config.device)
+                if getattr(model, "generation_config", None) is not None:
+                    model.generation_config.max_length = None
                 model.eval()
 
                 self._tokenizer = tokenizer
@@ -352,15 +354,17 @@ class TamilTranslatorService:
                 if self.config.device and self.config.device != "cpu":
                     encoded = {k: v.to(self.config.device) for k, v in encoded.items()}
 
+                gen_kwargs: dict[str, Any] = {
+                    "forced_bos_token_id": forced_bos_token_id,
+                    "max_new_tokens": self.config.max_new_tokens,
+                    "num_beams": self.config.num_beams,
+                    "no_repeat_ngram_size": self.config.no_repeat_ngram_size,
+                }
+                if self.config.num_beams > 1:
+                    gen_kwargs["early_stopping"] = self.config.early_stopping
+
                 with torch.inference_mode():
-                    generated = self._model.generate(
-                        **encoded,
-                        forced_bos_token_id=forced_bos_token_id,
-                        max_new_tokens=self.config.max_new_tokens,
-                        num_beams=self.config.num_beams,
-                        no_repeat_ngram_size=self.config.no_repeat_ngram_size,
-                        early_stopping=self.config.early_stopping,
-                    )
+                    generated = self._model.generate(**encoded, **gen_kwargs)
                 decoded = self._tokenizer.batch_decode(
                     generated, skip_special_tokens=True
                 )

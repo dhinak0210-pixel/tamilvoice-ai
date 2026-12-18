@@ -12,9 +12,9 @@ model:
 
 generation:
   max_new_tokens: 256
-  num_beams: 4
+  num_beams: 1
   no_repeat_ngram_size: 3
-  early_stopping: true
+  early_stopping: false
 
 limits:
   max_input_chars: 5000
