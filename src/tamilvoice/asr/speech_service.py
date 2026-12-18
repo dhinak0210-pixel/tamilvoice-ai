@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from dataclasses import asdict, dataclass, field
@@ -17,7 +18,11 @@ from tamilvoice.audio.audio_processor import TARGET_SAMPLE_RATE, load_audio
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_MODEL_SIZES: tuple[str, ...] = ("tiny", "base", "small")
+SUPPORTED_MODEL_SIZES: tuple[str, ...] = ("tiny", "base", "small", "tamil-small")
+TAMIL_SMALL_HF_ID = "vasista22/whisper-tamil-small"
+DEFAULT_TAMIL_SMALL_DIR = (
+    Path.home() / ".cache" / "tamilvoice" / "whisper-tamil-small-ct2"
+)
 SUPPORTED_TASKS: tuple[str, ...] = ("transcribe", "translate")
 DEFAULT_CONFIG_PATH = (
     Path(__file__).resolve().parents[3] / "configs" / "model_config.yaml"
@@ -144,6 +149,36 @@ class SpeechService:
         target = model_size or self.config.default_model_size
         return target in self._models
 
+    def _resolve_model_source(self, model_size: str) -> str:
+        """Resolve a model_size key to a Faster-Whisper model ID or local CT2 directory."""
+        if model_size != "tamil-small":
+            return model_size
+
+        env_dir = os.environ.get("TAMILVOICE_TAMIL_SMALL_DIR")
+        target_dir = Path(env_dir) if env_dir else DEFAULT_TAMIL_SMALL_DIR
+        if (target_dir / "model.bin").is_file():
+            return str(target_dir)
+
+        logger.info(
+            "Converting %s to CTranslate2 (%s) at %s...",
+            TAMIL_SMALL_HF_ID,
+            self.config.compute_type,
+            target_dir,
+        )
+        from ctranslate2.converters import TransformersConverter
+        from transformers import WhisperProcessor
+
+        target_dir.mkdir(parents=True, exist_ok=True)
+        converter = TransformersConverter(TAMIL_SMALL_HF_ID)
+        converter.convert(
+            str(target_dir),
+            quantization=self.config.compute_type,
+            force=True,
+        )
+        proc = WhisperProcessor.from_pretrained(TAMIL_SMALL_HF_ID)
+        proc.save_pretrained(target_dir)
+        return str(target_dir)
+
     def load_model(self, model_size: str | None = None) -> WhisperModel:
         """Lazily load and cache a Faster-Whisper model in a thread-safe manner."""
         resolved_size = self._validate_model_size(
@@ -151,6 +186,7 @@ class SpeechService:
         )
         with self._lock:
             if resolved_size not in self._models:
+                model_source = self._resolve_model_source(resolved_size)
                 logger.info(
                     "Loading Faster-Whisper model '%s' (device=%s, compute_type=%s, threads=%d)",
                     resolved_size,
@@ -159,7 +195,7 @@ class SpeechService:
                     self.config.cpu_threads,
                 )
                 self._models[resolved_size] = WhisperModel(
-                    resolved_size,
+                    model_source,
                     device=self.config.device,
                     compute_type=self.config.compute_type,
                     cpu_threads=self.config.cpu_threads,
@@ -203,10 +239,11 @@ class SpeechService:
         task: str | None = None,
     ) -> TranscriptionResult:
         """Transcribe Tamil speech (or translate directly to English when task='translate')."""
-        resolved_size = self._validate_model_size(
-            model_size or self.config.default_model_size
-        )
         resolved_task = self._validate_task(task or self.config.default_task)
+        requested_size = model_size or self.config.default_model_size
+        if resolved_task == "translate" and requested_size == "tamil-small":
+            requested_size = "small"
+        resolved_size = self._validate_model_size(requested_size)
         resolved_lang = language or self.config.language
         resolved_beam = beam_size if beam_size is not None else self.config.beam_size
         resolved_vad = vad_filter if vad_filter is not None else self.config.vad_filter
@@ -223,7 +260,11 @@ class SpeechService:
             "chunk_length": self.config.chunk_length_sec,
             "condition_on_previous_text": False,
         }
-        if resolved_task == "transcribe" and resolved_lang == "ta":
+        if (
+            resolved_task == "transcribe"
+            and resolved_lang == "ta"
+            and resolved_size != "tamil-small"
+        ):
             transcribe_kwargs["initial_prompt"] = "தமிழ் உரையாடல்."
         if resolved_vad:
             transcribe_kwargs["vad_parameters"] = self.config.vad_parameters

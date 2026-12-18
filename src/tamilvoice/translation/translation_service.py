@@ -376,6 +376,14 @@ class TamilTranslatorService:
                 status_code=503,
             ) from exc
 
+    @staticmethod
+    def _split_sentences(text: str) -> list[str]:
+        """Split long Tamil text on sentence boundaries to prevent token truncation."""
+        import re
+
+        parts = [p.strip() for p in re.split(r"(?<=[.!?।\n])\s+", text) if p.strip()]
+        return parts or [text]
+
     def translate_text(
         self,
         text: str,
@@ -385,9 +393,16 @@ class TamilTranslatorService:
         """Translate Tamil text and return a structured result payload."""
         cleaned = self._validate_text(text)
         t0 = time.perf_counter()
-        english_text = self.translate(
-            cleaned, source_lang=source_lang, target_lang=target_lang
-        )
+        chunks = self._split_sentences(cleaned)
+        if len(chunks) > 1:
+            translated_chunks = self.translate_batch(
+                chunks, source_lang=source_lang, target_lang=target_lang
+            )
+            english_text = " ".join(translated_chunks).strip()
+        else:
+            english_text = self.translate(
+                cleaned, source_lang=source_lang, target_lang=target_lang
+            )
         elapsed = round(time.perf_counter() - t0, 4)
         return TextTranslationResult(
             tamil_text=cleaned,
@@ -469,8 +484,6 @@ class TamilTranslatorService:
                 status_code=400,
             )
 
-        english_text = self.translate(tamil_text, source_lang="ta", target_lang="en")
-
         translated_segments: list[TranslatedSegment] = []
         non_empty_segs = [seg for seg in asr_res.segments if str(seg.text).strip()]
         if non_empty_segs:
@@ -479,6 +492,7 @@ class TamilTranslatorService:
                 source_lang="ta",
                 target_lang="en",
             )
+            english_text = " ".join(seg_translations).strip()
             for seg, seg_en in zip(non_empty_segs, seg_translations, strict=True):
                 translated_segments.append(
                     TranslatedSegment(
@@ -489,6 +503,8 @@ class TamilTranslatorService:
                         english_text=seg_en,
                     )
                 )
+        else:
+            english_text = self.translate(tamil_text, source_lang="ta", target_lang="en")
 
         whisper_direct_english: str | None = None
         if strategy == "both":
