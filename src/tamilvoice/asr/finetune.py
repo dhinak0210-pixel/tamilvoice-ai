@@ -247,9 +247,20 @@ def apply_lora_to_whisper(
     gradient_checkpointing: bool = True,
 ) -> PeftModel:
     """Configure Whisper generation settings and wrap with PEFT LoRA adapters."""
-    model.generation_config.language = language
-    model.generation_config.task = task
-    model.generation_config.forced_decoder_ids = None
+    if not getattr(model.generation_config, "lang_to_id", None):
+        try:
+            from transformers import GenerationConfig
+
+            model.generation_config = GenerationConfig.from_pretrained(
+                "openai/whisper-small"
+            )
+        except Exception:
+            model.generation_config.language = None
+            model.generation_config.task = None
+    if getattr(model.generation_config, "lang_to_id", None):
+        model.generation_config.language = language
+        model.generation_config.task = task
+        model.generation_config.forced_decoder_ids = None
 
     if gradient_checkpointing:
         model.config.use_cache = False
@@ -327,6 +338,18 @@ def evaluate_model_on_features(
     if prev_use_cache is not None:
         model.config.use_cache = True
 
+    has_lang_to_id = bool(
+        getattr(getattr(model, "generation_config", None), "lang_to_id", None)
+    )
+    gen_kwargs: dict[str, Any] = {"max_new_tokens": generation_max_length}
+    if has_lang_to_id:
+        gen_kwargs["language"] = language
+        gen_kwargs["task"] = task
+    else:
+        gen_kwargs["forced_decoder_ids"] = processor.get_decoder_prompt_ids(
+            language=language, task=task
+        )
+
     hypotheses: list[str] = []
     try:
         with torch.no_grad():
@@ -339,9 +362,7 @@ def evaluate_model_on_features(
                 input_features = padded["input_features"].to(device=device, dtype=dtype)
                 generated_ids = model.generate(
                     input_features=input_features,
-                    language=language,
-                    task=task,
-                    max_new_tokens=generation_max_length,
+                    **gen_kwargs,
                 )
                 decoded = processor.tokenizer.batch_decode(
                     generated_ids,

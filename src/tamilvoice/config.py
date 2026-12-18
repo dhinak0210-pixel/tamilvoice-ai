@@ -20,7 +20,9 @@ DEFAULT_ASR_MODEL = "small"
 HOST = "127.0.0.1"
 PORT = 8000
 
-VALID_ASR_MODELS = frozenset({"tiny", "base", "small", "tamil-small"})
+VALID_ASR_MODELS = frozenset(
+    {"tiny", "base", "small", "tamil-small", "tamilvoice-finetuned"}
+)
 
 
 def _parse_bool(value: str | None, default: bool) -> bool:

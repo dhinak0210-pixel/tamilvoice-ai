@@ -18,10 +18,19 @@ from tamilvoice.audio.audio_processor import TARGET_SAMPLE_RATE, load_audio
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_MODEL_SIZES: tuple[str, ...] = ("tiny", "base", "small", "tamil-small")
+SUPPORTED_MODEL_SIZES: tuple[str, ...] = (
+    "tiny",
+    "base",
+    "small",
+    "tamil-small",
+    "tamilvoice-finetuned",
+)
 TAMIL_SMALL_HF_ID = "vasista22/whisper-tamil-small"
 DEFAULT_TAMIL_SMALL_DIR = (
     Path.home() / ".cache" / "tamilvoice" / "whisper-tamil-small-ct2"
+)
+DEFAULT_FINETUNED_DIR = (
+    Path.home() / ".cache" / "tamilvoice" / "tamilvoice-finetuned-ct2"
 )
 SUPPORTED_TASKS: tuple[str, ...] = ("transcribe", "translate")
 DEFAULT_CONFIG_PATH = (
@@ -151,6 +160,16 @@ class SpeechService:
 
     def _resolve_model_source(self, model_size: str) -> str:
         """Resolve a model_size key to a Faster-Whisper model ID or local CT2 directory."""
+        if model_size == "tamilvoice-finetuned":
+            env_dir = os.environ.get("TAMILVOICE_FINETUNED_DIR")
+            target_dir = Path(env_dir) if env_dir else DEFAULT_FINETUNED_DIR
+            if (target_dir / "model.bin").is_file():
+                return str(target_dir)
+            raise FileNotFoundError(
+                f"Fine-tuned model not found at {target_dir}. "
+                "Run scripts/finetune_whisper.py --export-ct2-dir to generate it."
+            )
+
         if model_size != "tamil-small":
             return model_size
 
@@ -241,7 +260,10 @@ class SpeechService:
         """Transcribe Tamil speech (or translate directly to English when task='translate')."""
         resolved_task = self._validate_task(task or self.config.default_task)
         requested_size = model_size or self.config.default_model_size
-        if resolved_task == "translate" and requested_size == "tamil-small":
+        if resolved_task == "translate" and requested_size in {
+            "tamil-small",
+            "tamilvoice-finetuned",
+        }:
             requested_size = "small"
         resolved_size = self._validate_model_size(requested_size)
         resolved_lang = language or self.config.language
@@ -263,7 +285,7 @@ class SpeechService:
         if (
             resolved_task == "transcribe"
             and resolved_lang == "ta"
-            and resolved_size != "tamil-small"
+            and resolved_size not in {"tamil-small", "tamilvoice-finetuned"}
         ):
             transcribe_kwargs["initial_prompt"] = "தமிழ் உரையாடல்."
         if resolved_vad:

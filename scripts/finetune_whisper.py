@@ -95,6 +95,38 @@ def load_fleurs_split_features(
     return features, references, skipped_empty
 
 
+def load_local_cached_features(
+    *,
+    cache_dir: Path,
+    split: str,
+    processor: Any,
+    limit: int | None,
+) -> tuple[list[dict[str, Any]], list[str], int]:
+    """Load cached WAV paths and transcripts from <cache_dir>/<split>.json."""
+    rows = json.loads((cache_dir / f"{split}.json").read_text(encoding="utf-8"))
+    features: list[dict[str, Any]] = []
+    references: list[str] = []
+    skipped_empty = 0
+
+    for row in rows:
+        if limit is not None and limit > 0 and len(features) >= limit:
+            break
+        raw_ref = str(row.get("transcription") or "").strip()
+        if not normalize_tamil_text(raw_ref):
+            skipped_empty += 1
+            continue
+        processed = load_audio(row["audio_path"])
+        input_feats = processor.feature_extractor(
+            processed.samples,
+            sampling_rate=processed.sample_rate,
+        ).input_features[0]
+        labels = processor.tokenizer(raw_ref).input_ids
+        features.append({"input_features": input_feats, "labels": labels})
+        references.append(raw_ref)
+
+    return features, references, skipped_empty
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Fine-tune Whisper with PEFT LoRA on Tamil FLEURS and evaluate before/after WER & CER."
@@ -125,6 +157,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--report-path", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument(
+        "--local-cache-dir",
+        type=Path,
+        default=None,
+        help="Optional local cache dir containing <train_split>.json and <eval_split>.json.",
+    )
+    parser.add_argument(
+        "--export-ct2-dir",
+        type=Path,
+        default=None,
+        help="Optional directory to export merged LoRA weights as a CTranslate2 model.",
+    )
+    parser.add_argument("--ct2-quantization", type=str, default="int8")
     return parser.parse_args()
 
 
@@ -164,14 +209,22 @@ def main() -> int:
         gradient_checkpointing=cfg.gradient_checkpointing,
     )
 
-    eval_features, eval_refs, eval_skipped = load_fleurs_split_features(
-        dataset_name=args.dataset_name,
-        config_name=args.dataset_config,
-        split=args.eval_split,
-        text_field=args.text_field,
-        processor=processor,
-        limit=args.max_eval_samples,
-    )
+    if args.local_cache_dir is not None:
+        eval_features, eval_refs, eval_skipped = load_local_cached_features(
+            cache_dir=args.local_cache_dir,
+            split=args.eval_split,
+            processor=processor,
+            limit=args.max_eval_samples,
+        )
+    else:
+        eval_features, eval_refs, eval_skipped = load_fleurs_split_features(
+            dataset_name=args.dataset_name,
+            config_name=args.dataset_config,
+            split=args.eval_split,
+            text_field=args.text_field,
+            processor=processor,
+            limit=args.max_eval_samples,
+        )
     if not eval_features:
         raise RuntimeError("No valid evaluation samples loaded.")
 
@@ -193,14 +246,22 @@ def main() -> int:
         baseline_metrics["cer"],
     )
 
-    train_features, _, train_skipped = load_fleurs_split_features(
-        dataset_name=args.dataset_name,
-        config_name=args.dataset_config,
-        split=args.train_split,
-        text_field=args.text_field,
-        processor=processor,
-        limit=args.max_train_samples,
-    )
+    if args.local_cache_dir is not None:
+        train_features, _, train_skipped = load_local_cached_features(
+            cache_dir=args.local_cache_dir,
+            split=args.train_split,
+            processor=processor,
+            limit=args.max_train_samples,
+        )
+    else:
+        train_features, _, train_skipped = load_fleurs_split_features(
+            dataset_name=args.dataset_name,
+            config_name=args.dataset_config,
+            split=args.train_split,
+            text_field=args.text_field,
+            processor=processor,
+            limit=args.max_train_samples,
+        )
     if not train_features:
         raise RuntimeError("No valid training samples loaded.")
 
@@ -281,6 +342,24 @@ def main() -> int:
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     logger.info("Saved fine-tuning report to %s", report_path)
+
+    if args.export_ct2_dir is not None:
+        import tempfile
+
+        from ctranslate2.converters import TransformersConverter
+
+        ct2_dir = Path(args.export_ct2_dir).expanduser()
+        ct2_dir.mkdir(parents=True, exist_ok=True)
+        logger.info("Merging LoRA weights and exporting CTranslate2 (%s) to %s...", args.ct2_quantization, ct2_dir)
+        merged_model = model.merge_and_unload()
+        with tempfile.TemporaryDirectory(prefix="tamilvoice_merged_") as tmp_dir:
+            merged_model.save_pretrained(tmp_dir)
+            processor.save_pretrained(tmp_dir)
+            converter = TransformersConverter(tmp_dir)
+            converter.convert(str(ct2_dir), quantization=args.ct2_quantization, force=True)
+        processor.save_pretrained(ct2_dir)
+        logger.info("Exported merged CTranslate2 model to %s", ct2_dir)
+
     return 0
 
 
