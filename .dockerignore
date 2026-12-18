@@ -1,16 +1,23 @@
 # Version control & local virtual environments
 .git/
 .github/
+.agents/
 .venv/
 venv/
 
-# Data, outputs, reports, and tests
+# Data, outputs, reports, docs, scripts, and tests
 data/
 outputs/
 reports/
 tests/
+docs/
+scripts/
 mlruns/
 mlruns.db
+
+# Root markdown files (keep README.md for pyproject.toml)
+/*.md
+!README.md
 
 # Secrets & environment files
 .env

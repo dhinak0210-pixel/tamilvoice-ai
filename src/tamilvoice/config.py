@@ -16,7 +16,7 @@ DEFAULT_FRONTEND_DIR = PROJECT_ROOT / "frontend"
 
 MAX_UPLOAD_MB = 25
 MAX_DURATION_SEC = 300
-DEFAULT_ASR_MODEL = "small"
+DEFAULT_ASR_MODEL = "tamil-small"
 HOST = "127.0.0.1"
 PORT = 8000
 
@@ -52,6 +52,10 @@ class Settings:
     translation_model_id: str = "facebook/nllb-200-distilled-600M"
     preload_asr: bool = False
     preload_translation: bool = False
+    max_concurrent_inferences: int = 2
+    rate_limit_audio: str = "10/minute"
+    rate_limit_text: str = "30/minute"
+    api_key: str | None = None
     cors_origins: tuple[str, ...] = ("http://127.0.0.1:8000", "http://localhost:8000")
     model_config_path: Path = DEFAULT_MODEL_CONFIG_PATH
     translation_config_path: Path = DEFAULT_TRANSLATION_CONFIG_PATH
@@ -110,6 +114,10 @@ def load_settings(
 
     preload_asr = _parse_bool(os.getenv("PRELOAD_ASR"), False)
     preload_translation = _parse_bool(os.getenv("PRELOAD_TRANSLATION"), False)
+    max_concurrent_inferences = max(1, int(os.getenv("MAX_CONCURRENT_INFERENCES", "2")))
+    rate_limit_audio = os.getenv("RATE_LIMIT_AUDIO", "10/minute").strip() or "10/minute"
+    rate_limit_text = os.getenv("RATE_LIMIT_TEXT", "30/minute").strip() or "30/minute"
+    api_key = (os.getenv("TAMILVOICE_API_KEY") or "").strip() or None
 
     cors_raw = os.getenv("CORS_ORIGINS")
     if cors_raw:
@@ -132,6 +140,10 @@ def load_settings(
         translation_model_id=translation_model_id,
         preload_asr=preload_asr,
         preload_translation=preload_translation,
+        max_concurrent_inferences=max_concurrent_inferences,
+        rate_limit_audio=rate_limit_audio,
+        rate_limit_text=rate_limit_text,
+        api_key=api_key,
         cors_origins=cors_origins,
         model_config_path=model_path,
         translation_config_path=trans_path,

@@ -9,16 +9,49 @@ permissions:
 jobs:
   deploy-hf-space:
     runs-on: ubuntu-latest
-    if: ${{ vars.HF_SPACE_REPO != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate deployment configuration
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO }}
+        run: |
+          if [ -z "$HF_SPACE_REPO" ]; then
+            echo "ERROR: vars.HF_SPACE_REPO is not configured."
+            exit 1
+          fi
+          if [ -z "$HF_TOKEN" ]; then
+            echo "ERROR: secrets.HF_TOKEN is not configured."
+            exit 1
+          fi
+
       - name: Push to Hugging Face Space (Docker)
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO }}
         run: |
-          if [ -z "$HF_TOKEN" ]; then
-            echo "HF_TOKEN secret not configured; skipping deploy."
-            exit 0
-          fi
-          git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE_REPO}" HEAD:main
+          git config --local credential.helper 'store --file=.git/hf-credentials'
+          printf "https://user:%s@huggingface.co\n" "$HF_TOKEN" > .git/hf-credentials
+          trap 'rm -f .git/hf-credentials' EXIT
+          git push --force "https://huggingface.co/spaces/${HF_SPACE_REPO}" HEAD:main
+
+      - name: Post-deploy smoke check (/api/health and /api/ready)
+        env:
+          HF_SPACE_REPO: ${{ vars.HF_SPACE_REPO }}
+        run: |
+          SPACE_HOST=$(echo "$HF_SPACE_REPO" | tr '[:upper:]' '[:lower:]' | sed 's|/|-|g; s|_|-|g')
+          BASE_URL="https://${SPACE_HOST}.hf.space"
+          echo "Checking deployment at ${BASE_URL}..."
+          for i in $(seq 1 18); do
+            if curl -fsS "${BASE_URL}/api/health" && curl -fsS "${BASE_URL}/api/ready"; then
+              echo "Smoke check passed!"
+              exit 0
+            fi
+            echo "Attempt ${i}/18: Space not ready yet, waiting 10s..."
+            sleep 10
+          done
+          echo "ERROR: Post-deploy smoke check failed for ${BASE_URL}"
+          exit 1

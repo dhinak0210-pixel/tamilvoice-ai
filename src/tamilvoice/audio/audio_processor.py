@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,14 +26,38 @@ SUPPORTED_AUDIO_EXTENSIONS: frozenset[str] = frozenset(
     {".wav", ".mp3", ".ogg", ".webm", ".flac", ".m4a"}
 )
 _SOUNDFILE_EXTENSIONS: frozenset[str] = frozenset({".wav", ".flac", ".ogg"})
+_MAGIC_HEADER_READ_BYTES = 32
+_PATH_SANITIZE_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_])/(?:tmp|home|var|etc|usr|opt|root|app|mnt|srv|proc|sys|dev|run)(?:/[^\s'\";:,\])}]*)+"
+    r"|(?:/[A-Za-z0-9_.\-]+){2,}"
+)
+
+
+def _sanitize_error_message(message: str) -> str:
+    """Redact filesystem paths from error messages to prevent internal path disclosure."""
+    return _PATH_SANITIZE_PATTERN.sub("<redacted-path>", message)
 
 
 class AudioProcessingError(ValueError):
     """Raised when audio validation, decoding, or preprocessing fails."""
 
-    def __init__(self, message: str, error_code: str = "INVALID_AUDIO_FORMAT") -> None:
-        super().__init__(message)
+    def __init__(
+        self,
+        message: str,
+        error_code: str = "INVALID_AUDIO_FORMAT",
+        status_code: int | None = None,
+    ) -> None:
+        super().__init__(_sanitize_error_message(message))
         self.error_code = error_code
+        if status_code is None:
+            status_code = (
+                413 if error_code in {"FILE_TOO_LARGE", "AUDIO_TOO_LONG"} else 400
+            )
+        self.status_code = status_code
+
+
+class AudioValidationError(AudioProcessingError):
+    """Raised when audio security, header, or duration validation fails."""
 
 
 @dataclass(frozen=True)
@@ -56,6 +81,44 @@ def validate_extension(filename_or_path: str | Path) -> str:
             error_code="INVALID_AUDIO_FORMAT",
         )
     return ext
+
+
+def validate_audio_magic_bytes(header: bytes, ext: str) -> None:
+    """Validate container magic bytes against the declared audio extension."""
+    normalized_ext = ext.lower() if ext.startswith(".") else f".{ext.lower()}"
+    if normalized_ext not in SUPPORTED_AUDIO_EXTENSIONS:
+        raise AudioValidationError(
+            f"Unsupported audio format '{normalized_ext}'.",
+            error_code="INVALID_AUDIO_FORMAT",
+            status_code=400,
+        )
+
+    is_valid = False
+    if normalized_ext == ".wav":
+        is_valid = (
+            len(header) >= 12
+            and header.startswith(b"RIFF")
+            and header[8:12] == b"WAVE"
+        )
+    elif normalized_ext == ".flac":
+        is_valid = header.startswith(b"fLaC")
+    elif normalized_ext == ".ogg":
+        is_valid = header.startswith(b"OggS")
+    elif normalized_ext == ".mp3":
+        is_valid = header.startswith(b"ID3") or (
+            len(header) >= 2 and header[0] == 0xFF and (header[1] & 0xE0) == 0xE0
+        )
+    elif normalized_ext == ".webm":
+        is_valid = header.startswith(b"\x1a\x45\xdf\xa3")
+    elif normalized_ext == ".m4a":
+        is_valid = len(header) >= 8 and b"ftyp" in header[4:12]
+
+    if not is_valid:
+        raise AudioValidationError(
+            f"Audio file header does not match declared '{normalized_ext}' format.",
+            error_code="INVALID_AUDIO_FORMAT",
+            status_code=400,
+        )
 
 
 def _to_mono_float32(samples: np.ndarray) -> tuple[np.ndarray, int]:
@@ -103,7 +166,9 @@ def _decode_with_soundfile(
 
 
 def _decode_with_pyav(
-    source: Path | io.BytesIO, target_sr: int
+    source: Path | io.BytesIO,
+    target_sr: int,
+    max_duration_sec: float = DEFAULT_MAX_DURATION_SEC,
 ) -> tuple[np.ndarray, int, int]:
     """Decode and resample any container/codec supported by PyAV (no ffmpeg CLI needed)."""
     if isinstance(source, io.BytesIO):
@@ -112,6 +177,8 @@ def _decode_with_pyav(
     chunks: list[np.ndarray] = []
     orig_sr = target_sr
     orig_channels = 1
+    max_samples = int((max_duration_sec + 1.0) * target_sr)
+    total_samples = 0
 
     try:
         with av.open(open_arg) as container:
@@ -131,9 +198,25 @@ def _decode_with_pyav(
             )
             for frame in container.decode(stream):
                 for resampled_frame in resampler.resample(frame):
-                    chunks.append(resampled_frame.to_ndarray().reshape(-1))
+                    arr = resampled_frame.to_ndarray().reshape(-1)
+                    total_samples += arr.shape[0]
+                    if total_samples > max_samples:
+                        raise AudioValidationError(
+                            f"Audio duration exceeds maximum {max_duration_sec:.0f}s.",
+                            error_code="AUDIO_TOO_LONG",
+                            status_code=413,
+                        )
+                    chunks.append(arr)
             for resampled_frame in resampler.resample(None):
-                chunks.append(resampled_frame.to_ndarray().reshape(-1))
+                arr = resampled_frame.to_ndarray().reshape(-1)
+                total_samples += arr.shape[0]
+                if total_samples > max_samples:
+                    raise AudioValidationError(
+                        f"Audio duration exceeds maximum {max_duration_sec:.0f}s.",
+                        error_code="AUDIO_TOO_LONG",
+                        status_code=413,
+                    )
+                chunks.append(arr)
     except AudioProcessingError:
         raise
     except Exception as exc:
@@ -203,7 +286,7 @@ def load_audio(
     path = Path(file_path)
     if not path.is_file():
         raise AudioProcessingError(
-            f"Audio file not found: {path}",
+            f"Audio file not found: {path.name}",
             error_code="INVALID_AUDIO_FORMAT",
         )
 
@@ -222,6 +305,10 @@ def load_audio(
             error_code="FILE_TOO_LARGE",
         )
 
+    with path.open("rb") as fh:
+        header = fh.read(_MAGIC_HEADER_READ_BYTES)
+    validate_audio_magic_bytes(header, ext)
+
     samples: np.ndarray
     orig_sr: int
     orig_channels: int
@@ -230,11 +317,17 @@ def load_audio(
             samples, orig_sr, orig_channels = _decode_with_soundfile(path, target_sr)
         except sf.LibsndfileError as exc:
             logger.debug(
-                "soundfile decode failed for %s (%s); falling back to PyAV", path, exc
+                "soundfile decode failed for %s (%s); falling back to PyAV",
+                path.name,
+                exc,
             )
-            samples, orig_sr, orig_channels = _decode_with_pyav(path, target_sr)
+            samples, orig_sr, orig_channels = _decode_with_pyav(
+                path, target_sr, max_duration_sec=max_duration_sec
+            )
     else:
-        samples, orig_sr, orig_channels = _decode_with_pyav(path, target_sr)
+        samples, orig_sr, orig_channels = _decode_with_pyav(
+            path, target_sr, max_duration_sec=max_duration_sec
+        )
 
     return _finalize_audio(
         samples=samples,
@@ -269,6 +362,8 @@ def load_audio_bytes(
             f"limit of {max_upload_mb:.0f} MB.",
             error_code="FILE_TOO_LARGE",
         )
+
+    validate_audio_magic_bytes(data[:_MAGIC_HEADER_READ_BYTES], ext)
 
     # Write to a dedicated per-request temporary directory and clean up immediately.
     with tempfile.TemporaryDirectory(prefix="tamilvoice_") as tmp_dir:

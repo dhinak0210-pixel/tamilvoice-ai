@@ -1,6 +1,12 @@
 (() => {
   "use strict";
 
+  const API_BASE = String(window.TAMILVOICE_API_BASE || "").replace(/\/+$/, "");
+
+  function apiUrl(path) {
+    return `${API_BASE}${path}`;
+  }
+
   const state = {
     mode: "transcribe",
     audioBlob: null,
@@ -17,8 +23,6 @@
 
   const els = {
     themeToggleBtn: document.getElementById("themeToggleBtn"),
-    healthBadge: document.getElementById("healthBadge"),
-    healthText: document.getElementById("healthText"),
     limitHint: document.getElementById("limitHint"),
     modeTabs: Array.from(document.querySelectorAll(".mode-tab")),
     inputHeading: document.getElementById("inputHeading"),
@@ -160,6 +164,8 @@
 
   function switchMode(mode) {
     state.mode = mode;
+    state.lastResult = null;
+    els.resultsSection.hidden = true;
     hideError();
 
     els.modeTabs.forEach((tab) => {
@@ -188,9 +194,9 @@
 
   async function checkHealth() {
     try {
-      const res = await fetch("/api/health");
+      const res = await fetch(apiUrl("/api/health"));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await parseApiResponse(res);
       state.maxUploadMb = data.max_upload_mb || 25;
       els.limitHint.textContent = `Max ${state.maxUploadMb} MB \u2022 WAV, MP3, OGG, WEBM, FLAC, M4A`;
     } catch (_err) {
@@ -227,6 +233,21 @@
         if (event.data && event.data.size > 0) {
           state.recordedChunks.push(event.data);
         }
+      };
+
+      recorder.onerror = () => {
+        clearInterval(state.timerInterval);
+        state.timerInterval = null;
+        els.recordBtn.hidden = false;
+        els.stopRecordBtn.hidden = true;
+        els.recorderStatus.textContent = "Recording failed. Please try again.";
+        if (state.mediaStream) {
+          state.mediaStream.getTracks().forEach((track) => track.stop());
+          state.mediaStream = null;
+        }
+        state.mediaRecorder = null;
+        state.recordedChunks = [];
+        showError("Microphone recording encountered an error.");
       };
 
       recorder.onstop = () => {
@@ -275,7 +296,7 @@
     if (data.model_used) pills.push(`ASR: ${data.model_used}`);
     if (data.asr_model_used) pills.push(`ASR: ${data.asr_model_used}`);
     if (data.translation_model_used) pills.push(`MT: ${data.translation_model_used}`);
-    els.metaPills.innerHTML = "";
+    els.metaPills.replaceChildren();
     pills.forEach((text) => {
       const span = document.createElement("span");
       span.className = "meta-pill";
@@ -283,13 +304,26 @@
       els.metaPills.appendChild(span);
     });
 
-    const hasTamil = Boolean(data.tamil_text);
-    els.tamilOutputCard.hidden = !hasTamil;
-    els.tamilOutputText.textContent = data.tamil_text || "";
+    const trimmedTamil = (data.tamil_text || "").trim();
+    const trimmedEnglish = (data.english_text || "").trim();
+    const emptyAudioResult =
+      (data.mode === "transcribe" && !trimmedTamil) ||
+      (data.mode === "translate_audio" && !trimmedTamil && !trimmedEnglish);
 
-    const hasEnglish = Boolean(data.english_text);
-    els.englishOutputCard.hidden = !hasEnglish;
-    els.englishOutputText.textContent = data.english_text || "";
+    if (emptyAudioResult) {
+      els.tamilOutputCard.hidden = false;
+      els.tamilOutputText.textContent = "No speech detected in the audio.";
+      els.englishOutputCard.hidden = true;
+      els.englishOutputText.textContent = "";
+    } else {
+      const hasTamil = Boolean(trimmedTamil);
+      els.tamilOutputCard.hidden = !hasTamil;
+      els.tamilOutputText.textContent = data.tamil_text || "";
+
+      const hasEnglish = Boolean(trimmedEnglish);
+      els.englishOutputCard.hidden = !hasEnglish;
+      els.englishOutputText.textContent = data.english_text || "";
+    }
 
     if (data.whisper_direct_english) {
       els.whisperDirectBox.hidden = false;
@@ -300,7 +334,7 @@
     }
 
     const segments = Array.isArray(data.segments) ? data.segments : [];
-    els.segmentsList.innerHTML = "";
+    els.segmentsList.replaceChildren();
     if (segments.length > 0) {
       els.segmentsCard.hidden = false;
       segments.forEach((seg) => {
@@ -331,6 +365,26 @@
     }
   }
 
+  async function parseApiResponse(res) {
+    const raw = await res.text();
+    let data = null;
+    if (raw) {
+      try {
+        data = JSON.parse(raw);
+      } catch (_err) {
+        data = null;
+      }
+    }
+    if (!res.ok) {
+      const detail = data && typeof data.detail === "string" ? data.detail : "";
+      throw new Error(detail || `Request failed (${res.status} ${res.statusText || "Error"}).`);
+    }
+    if (!data) {
+      throw new Error("Received empty or invalid response from server.");
+    }
+    return data;
+  }
+
   async function fetchWithTimeout(url, options, timeoutMs = 120000) {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -357,13 +411,12 @@
       }
       setLoading(true, "Translating Tamil text to English...");
       try {
-        const res = await fetchWithTimeout("/api/translate/text", {
+        const res = await fetchWithTimeout(apiUrl("/api/translate/text"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text, source_lang: "ta", target_lang: "en" }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Translation failed.");
+        const data = await parseApiResponse(res);
         renderResults(data);
       } catch (err) {
         showError(err.message || "Request failed.");
@@ -388,7 +441,9 @@
     formData.append("file", state.audioBlob, state.audioName || "audio.wav");
     formData.append("model_size", els.modelSizeSelect.value);
 
-    const endpoint = state.mode === "transcribe" ? "/api/transcribe" : "/api/translate/audio";
+    const endpoint = apiUrl(
+      state.mode === "transcribe" ? "/api/transcribe" : "/api/translate/audio"
+    );
     if (state.mode === "translate_audio") {
       formData.append("strategy", els.strategySelect.value);
     }
@@ -402,8 +457,7 @@
 
     try {
       const res = await fetchWithTimeout(endpoint, { method: "POST", body: formData }, 300000);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `Request failed (${res.status}).`);
+      const data = await parseApiResponse(res);
       renderResults(data);
     } catch (err) {
       showError(err.message || "Audio processing failed.");

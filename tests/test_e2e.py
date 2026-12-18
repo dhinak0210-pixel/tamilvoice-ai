@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -53,6 +54,12 @@ class _VerifyingStubSpeechService:
         self._loaded = True
 
     def _inspect_normalized_wav(self, audio: str | Path | np.ndarray) -> None:
+        if isinstance(audio, np.ndarray):
+            assert audio.ndim == 1
+            assert audio.dtype == np.float32
+            assert audio.size > 0
+            self.observed_wav_specs.append((TARGET_SAMPLE_RATE, 1))
+            return
         if isinstance(audio, (str, Path)):
             info = sf.info(str(audio))
             self.observed_wav_specs.append((info.samplerate, info.channels))
@@ -291,6 +298,9 @@ def test_live_uvicorn_curl_smoke() -> None:
     """Start real Uvicorn on an ephemeral port, probe /api/health and / with curl, then stop."""
     port = _get_free_port()
     base_url = f"http://127.0.0.1:{port}"
+    env = os.environ.copy()
+    src_path = str(PROJECT_ROOT / "src")
+    env["PYTHONPATH"] = f"{src_path}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_path
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -305,6 +315,7 @@ def test_live_uvicorn_curl_smoke() -> None:
             "warning",
         ],
         cwd=str(PROJECT_ROOT),
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

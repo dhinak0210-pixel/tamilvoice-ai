@@ -47,7 +47,7 @@ An end-to-end architecture audit was conducted against [`ARCHITECTURE.md`](./ARC
 
 ## 3. Final Architect Verification Outputs
 
-Executed on `2026-12-17` in `/home/dhina/Low-Resource Speech Transcription`:
+Executed on `2026-12-17` in repository root (`.`):
 
 1. **Test Suite (`.venv/bin/python -m pytest -m "not integration" -v`):**
    - Result: **`44 passed, 1 deselected in 193.82s (0:03:13)`** (exit code `0`).

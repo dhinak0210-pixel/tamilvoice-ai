@@ -1,7 +1,7 @@
 # TamilVoice AI — Project Completion Report
 
 **Audit Date:** 2026-12-18  
-**Repository:** `/home/dhina/Low-Resource Speech Transcription` (branch `main`, HEAD `434ff86`)  
+**Repository:** `.` (branch `main`, HEAD `434ff86`)  
 **Budget:** Strict Zero Cost (100% open-source, local CPU inference)
 
 ## 1. Executive Summary & Overall Completion

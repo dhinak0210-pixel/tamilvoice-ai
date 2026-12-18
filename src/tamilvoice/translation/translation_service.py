@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -47,9 +49,8 @@ class ASRSegmentProtocol(Protocol):
 
 
 class ASRResultProtocol(Protocol):
-    """Structural protocol matching Agent 2's ASRResult."""
+    """Structural protocol matching SpeechService's TranscriptionResult or legacy ASRResult."""
 
-    text: str
     segments: list[Any]
     language: str
     duration_sec: float
@@ -57,22 +58,24 @@ class ASRResultProtocol(Protocol):
 
 
 class ASRServiceProtocol(Protocol):
-    """Structural protocol matching Agent 2's WhisperASRService."""
+    """Structural protocol matching SpeechService / ASR service adapters."""
 
     def transcribe(
         self,
-        wav_path: Path,
-        model_size: str = "small",
-        beam_size: int = 5,
-        vad_filter: bool = True,
+        audio: str | Path | Any,
+        *,
+        model_size: str | None = None,
+        beam_size: int | None = None,
+        vad_filter: bool | None = None,
     ) -> ASRResultProtocol: ...
 
     def translate_direct(
         self,
-        wav_path: Path,
-        model_size: str = "small",
-        beam_size: int = 5,
-        vad_filter: bool = True,
+        audio: str | Path | Any,
+        *,
+        model_size: str | None = None,
+        beam_size: int | None = None,
+        vad_filter: bool | None = None,
     ) -> ASRResultProtocol: ...
 
 
@@ -80,7 +83,7 @@ class ASRServiceProtocol(Protocol):
 class TranslationConfig:
     """Configuration for Tamil-to-English neural machine translation."""
 
-    model_id: str = "facebook/nllb-200-distilled-600M"
+    model_id: str = "Helsinki-NLP/opus-mt-dra-en"
     source_lang: str = "tam_Taml"
     target_lang: str = "eng_Latn"
     device: str = "cpu"
@@ -93,9 +96,7 @@ class TranslationConfig:
     early_stopping: bool = False
     max_input_chars: int = 5000
     batch_size: int = 8
-    language_codes: dict[str, str] = field(
-        default_factory=lambda: dict(DEFAULT_LANGUAGE_CODES)
-    )
+    language_codes: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_LANGUAGE_CODES))
 
     @classmethod
     def from_yaml(cls, config_path: Path) -> TranslationConfig:
@@ -119,15 +120,11 @@ class TranslationConfig:
             target_lang=str(model_cfg.get("target_lang", cls.target_lang)),
             device=str(model_cfg.get("device", cls.device)),
             torch_dtype=str(model_cfg.get("torch_dtype", cls.torch_dtype)),
-            low_cpu_mem_usage=bool(
-                model_cfg.get("low_cpu_mem_usage", cls.low_cpu_mem_usage)
-            ),
+            low_cpu_mem_usage=bool(model_cfg.get("low_cpu_mem_usage", cls.low_cpu_mem_usage)),
             lazy_load=bool(model_cfg.get("lazy_load", cls.lazy_load)),
             max_new_tokens=int(gen_cfg.get("max_new_tokens", cls.max_new_tokens)),
             num_beams=int(gen_cfg.get("num_beams", cls.num_beams)),
-            no_repeat_ngram_size=int(
-                gen_cfg.get("no_repeat_ngram_size", cls.no_repeat_ngram_size)
-            ),
+            no_repeat_ngram_size=int(gen_cfg.get("no_repeat_ngram_size", cls.no_repeat_ngram_size)),
             early_stopping=bool(gen_cfg.get("early_stopping", cls.early_stopping)),
             max_input_chars=int(limits_cfg.get("max_input_chars", cls.max_input_chars)),
             batch_size=int(limits_cfg.get("batch_size", cls.batch_size)),
@@ -175,7 +172,7 @@ class AudioTranslationResult:
 
 
 class TamilTranslatorService:
-    """CPU-friendly Tamil-to-English translation service using NLLB-200 / Seq2SeqLM."""
+    """CPU-friendly Tamil-to-English translation service using MarianMT / NLLB-200."""
 
     def __init__(self, config: TranslationConfig | None = None) -> None:
         self.config = config or TranslationConfig()
@@ -203,6 +200,7 @@ class TamilTranslatorService:
                 return
             try:
                 import torch
+                import transformers
                 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
                 dtype_map = {
@@ -213,19 +211,29 @@ class TamilTranslatorService:
                     "bfloat16": torch.bfloat16,
                     "bf16": torch.bfloat16,
                 }
-                torch_dtype = dtype_map.get(
-                    self.config.torch_dtype.lower(), torch.float32
-                )
+                torch_dtype = dtype_map.get(self.config.torch_dtype.lower(), torch.float32)
 
                 logger.info("Loading translation model: %s", self.config.model_id)
-                tokenizer = AutoTokenizer.from_pretrained(
-                    self.config.model_id,
-                    src_lang=self.config.source_lang,
-                )
+                tokenizer = AutoTokenizer.from_pretrained(self.config.model_id)
+                if hasattr(tokenizer, "src_lang"):
+                    tokenizer.src_lang = self.config.source_lang
+
+                sig = inspect.signature(AutoModelForSeq2SeqLM.from_pretrained)
+                model_kwargs: dict[str, Any] = {
+                    "low_cpu_mem_usage": self.config.low_cpu_mem_usage,
+                }
+                if "dtype" in sig.parameters:
+                    model_kwargs["dtype"] = torch_dtype
+                elif "torch_dtype" in sig.parameters:
+                    model_kwargs["torch_dtype"] = torch_dtype
+                else:
+                    major_version = int(transformers.__version__.split(".", 1)[0])
+                    dtype_key = "dtype" if major_version >= 5 else "torch_dtype"
+                    model_kwargs[dtype_key] = torch_dtype
+
                 model = AutoModelForSeq2SeqLM.from_pretrained(
                     self.config.model_id,
-                    low_cpu_mem_usage=self.config.low_cpu_mem_usage,
-                    dtype=torch_dtype,
+                    **model_kwargs,
                 )
                 if self.config.device and self.config.device != "cpu":
                     model = model.to(self.config.device)
@@ -237,9 +245,7 @@ class TamilTranslatorService:
                 self._model = model
                 logger.info("Loaded translation model: %s", self.config.model_id)
             except Exception as exc:
-                logger.exception(
-                    "Failed to load translation model %s", self.config.model_id
-                )
+                logger.exception("Failed to load translation model %s", self.config.model_id)
                 raise TranslationError(
                     f"Translation model unavailable: {exc}",
                     error_code="MODEL_UNAVAILABLE",
@@ -288,9 +294,7 @@ class TamilTranslatorService:
         target_lang: str = "en",
     ) -> str:
         """Translate a single Tamil string to English."""
-        results = self.translate_batch(
-            [text], source_lang=source_lang, target_lang=target_lang
-        )
+        results = self.translate_batch([text], source_lang=source_lang, target_lang=target_lang)
         return results[0]
 
     def translate_batch(
@@ -327,48 +331,56 @@ class TamilTranslatorService:
             assert self._tokenizer is not None
             assert self._model is not None
 
-            if hasattr(self._tokenizer, "src_lang"):
-                self._tokenizer.src_lang = src_code
+            # Expand any oversized (> 400 tokens) text items so nothing is silently truncated.
+            expanded_texts: list[str] = []
+            group_sizes: list[int] = []
+            for item in cleaned_texts:
+                sub_chunks = self._chunk_text_by_tokens(item, max_tokens=400)
+                expanded_texts.extend(sub_chunks)
+                group_sizes.append(len(sub_chunks))
 
-            forced_bos_token_id = self._tokenizer.convert_tokens_to_ids(tgt_code)
-            if forced_bos_token_id is None or forced_bos_token_id == getattr(
-                self._tokenizer, "unk_token_id", -1
-            ):
-                raise TranslationError(
-                    f"Target language token not found in tokenizer: {tgt_code}",
-                    error_code="INVALID_INPUT",
-                    status_code=400,
-                )
-
-            outputs: list[str] = []
+            raw_outputs: list[str] = []
             batch_size = max(1, self.config.batch_size)
-            for start in range(0, len(cleaned_texts), batch_size):
-                chunk = cleaned_texts[start : start + batch_size]
-                encoded = self._tokenizer(
-                    chunk,
-                    return_tensors="pt",
-                    padding=True,
-                    truncation=True,
-                    max_length=512,
-                )
+            for start in range(0, len(expanded_texts), batch_size):
+                chunk = expanded_texts[start : start + batch_size]
+                forced_bos_token_id: int | None = None
+                with self._lock:
+                    if hasattr(self._tokenizer, "src_lang"):
+                        self._tokenizer.src_lang = src_code
+                        vocab = self._tokenizer.get_vocab()
+                        if tgt_code in vocab:
+                            forced_bos_token_id = self._tokenizer.convert_tokens_to_ids(tgt_code)
+                    encoded = self._tokenizer(
+                        chunk,
+                        return_tensors="pt",
+                        padding=True,
+                        truncation=True,
+                        max_length=512,
+                    )
+
                 if self.config.device and self.config.device != "cpu":
                     encoded = {k: v.to(self.config.device) for k, v in encoded.items()}
 
                 gen_kwargs: dict[str, Any] = {
-                    "forced_bos_token_id": forced_bos_token_id,
                     "max_new_tokens": self.config.max_new_tokens,
                     "num_beams": self.config.num_beams,
                     "no_repeat_ngram_size": self.config.no_repeat_ngram_size,
                 }
+                if forced_bos_token_id is not None:
+                    gen_kwargs["forced_bos_token_id"] = forced_bos_token_id
                 if self.config.num_beams > 1:
                     gen_kwargs["early_stopping"] = self.config.early_stopping
 
                 with torch.inference_mode():
                     generated = self._model.generate(**encoded, **gen_kwargs)
-                decoded = self._tokenizer.batch_decode(
-                    generated, skip_special_tokens=True
-                )
-                outputs.extend(item.strip() for item in decoded)
+                decoded = self._tokenizer.batch_decode(generated, skip_special_tokens=True)
+                raw_outputs.extend(item.strip() for item in decoded)
+
+            outputs: list[str] = []
+            offset = 0
+            for count in group_sizes:
+                outputs.append(" ".join(raw_outputs[offset : offset + count]).strip())
+                offset += count
             return outputs
         except TranslationError:
             raise
@@ -383,10 +395,50 @@ class TamilTranslatorService:
     @staticmethod
     def _split_sentences(text: str) -> list[str]:
         """Split long Tamil text on sentence boundaries to prevent token truncation."""
-        import re
-
         parts = [p.strip() for p in re.split(r"(?<=[.!?।\n])\s+", text) if p.strip()]
         return parts or [text]
+
+    def _count_tokens(self, text: str) -> int:
+        """Count tokens using the loaded tokenizer, or estimate by word count."""
+        if self._tokenizer is not None and hasattr(self._tokenizer, "encode"):
+            with self._lock:
+                return len(self._tokenizer.encode(text, add_special_tokens=False))
+        return len(text.split()) * 2
+
+    def _chunk_text_by_tokens(self, text: str, max_tokens: int = 400) -> list[str]:
+        """Split text by sentence boundaries and pack/split into <= max_tokens chunks."""
+        sentences = self._split_sentences(text)
+        chunks: list[str] = []
+        current_parts: list[str] = []
+
+        def _flush() -> None:
+            if current_parts:
+                chunks.append(" ".join(current_parts))
+                current_parts.clear()
+
+        for sentence in sentences:
+            if self._count_tokens(sentence) <= max_tokens:
+                candidate = " ".join([*current_parts, sentence]) if current_parts else sentence
+                if current_parts and self._count_tokens(candidate) > max_tokens:
+                    _flush()
+                current_parts.append(sentence)
+                continue
+
+            _flush()
+            words = sentence.split()
+            word_buf: list[str] = []
+            for word in words:
+                candidate_words = " ".join([*word_buf, word]) if word_buf else word
+                if word_buf and self._count_tokens(candidate_words) > max_tokens:
+                    chunks.append(" ".join(word_buf))
+                    word_buf = [word]
+                else:
+                    word_buf.append(word)
+            if word_buf:
+                chunks.append(" ".join(word_buf))
+
+        _flush()
+        return chunks or [text]
 
     def translate_text(
         self,
@@ -397,16 +449,14 @@ class TamilTranslatorService:
         """Translate Tamil text and return a structured result payload."""
         cleaned = self._validate_text(text)
         t0 = time.perf_counter()
-        chunks = self._split_sentences(cleaned)
+        chunks = self._chunk_text_by_tokens(cleaned, max_tokens=400)
         if len(chunks) > 1:
             translated_chunks = self.translate_batch(
                 chunks, source_lang=source_lang, target_lang=target_lang
             )
             english_text = " ".join(translated_chunks).strip()
         else:
-            english_text = self.translate(
-                cleaned, source_lang=source_lang, target_lang=target_lang
-            )
+            english_text = self.translate(cleaned, source_lang=source_lang, target_lang=target_lang)
         elapsed = round(time.perf_counter() - t0, 4)
         return TextTranslationResult(
             tamil_text=cleaned,
@@ -415,6 +465,39 @@ class TamilTranslatorService:
             target_lang=target_lang,
             processing_time_sec=elapsed,
             translation_model_used=self.model_name,
+        )
+
+    @staticmethod
+    def _extract_asr_text(result: Any, *, prefer: str) -> str:
+        """Extract text from TranscriptionResult (.tamil_text/.english_text) or legacy (.text)."""
+        preferred = getattr(result, prefer, None)
+        if preferred is not None:
+            return str(preferred).strip()
+        fallback = getattr(result, "text", None)
+        return str(fallback or "").strip()
+
+    @staticmethod
+    def _call_asr_direct(
+        asr_service: ASRServiceProtocol,
+        wav_path: Path,
+        *,
+        model_size: str,
+        beam_size: int,
+        vad_filter: bool,
+    ) -> ASRResultProtocol:
+        """Call translate_direct or SpeechService.translate_audio_to_english."""
+        if hasattr(asr_service, "translate_direct"):
+            return asr_service.translate_direct(
+                wav_path,
+                model_size=model_size,
+                beam_size=beam_size,
+                vad_filter=vad_filter,
+            )
+        return asr_service.translate_audio_to_english(  # type: ignore[attr-defined]
+            wav_path,
+            model_size=model_size,
+            beam_size=beam_size,
+            vad_filter=vad_filter,
         )
 
     def translate_audio(
@@ -443,7 +526,8 @@ class TamilTranslatorService:
         t0 = time.perf_counter()
 
         if strategy == "whisper_direct":
-            direct_res = asr_service.translate_direct(
+            direct_res = self._call_asr_direct(
+                asr_service,
                 wav_path,
                 model_size=model_size,
                 beam_size=beam_size,
@@ -464,7 +548,7 @@ class TamilTranslatorService:
                 strategy="whisper_direct",
                 language=direct_res.language or "ta",
                 tamil_text=None,
-                english_text=direct_res.text.strip(),
+                english_text=self._extract_asr_text(direct_res, prefer="english_text"),
                 whisper_direct_english=None,
                 segments=segments,
                 duration_sec=float(direct_res.duration_sec),
@@ -480,7 +564,7 @@ class TamilTranslatorService:
             beam_size=beam_size,
             vad_filter=vad_filter,
         )
-        tamil_text = asr_res.text.strip()
+        tamil_text = self._extract_asr_text(asr_res, prefer="tamil_text")
         if not tamil_text:
             raise TranslationError(
                 "ASR produced empty Tamil transcription; cannot translate.",
@@ -512,13 +596,14 @@ class TamilTranslatorService:
 
         whisper_direct_english: str | None = None
         if strategy == "both":
-            direct_res = asr_service.translate_direct(
+            direct_res = self._call_asr_direct(
+                asr_service,
                 wav_path,
                 model_size=model_size,
                 beam_size=beam_size,
                 vad_filter=vad_filter,
             )
-            whisper_direct_english = direct_res.text.strip()
+            whisper_direct_english = self._extract_asr_text(direct_res, prefer="english_text")
 
         elapsed = round(time.perf_counter() - t0, 4)
         return AudioTranslationResult(

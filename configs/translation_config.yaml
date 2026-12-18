@@ -2,7 +2,7 @@
 # Primary open-source Tamil -> English translation model for zero-budget CPU inference.
 
 model:
-  model_id: "facebook/nllb-200-distilled-600M"
+  model_id: "Helsinki-NLP/opus-mt-dra-en"
   source_lang: "tam_Taml"
   target_lang: "eng_Latn"
   device: "cpu"

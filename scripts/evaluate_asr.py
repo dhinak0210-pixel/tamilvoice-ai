@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import logging
+import math
 import sys
 import time
 import unicodedata
@@ -14,7 +16,12 @@ from pathlib import Path
 from typing import Any
 
 import jiwer
+import numpy as np
+import psutil
+import soundfile as sf
 from datasets import Audio, load_dataset
+from huggingface_hub import hf_hub_download
+from scipy.signal import resample_poly
 
 # Ensure local src/ is importable when invoked directly as `python scripts/evaluate_asr.py`.
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +36,7 @@ from tamilvoice.asr.speech_service import (  # noqa: E402
     load_speech_config,
 )
 from tamilvoice.audio.audio_processor import (  # noqa: E402
+    TARGET_SAMPLE_RATE,
     ProcessedAudio,
     load_audio,
     load_audio_bytes,
@@ -62,6 +70,78 @@ def normalize_tamil_text(text: str) -> str:
     return " ".join(no_punct.split()).strip()
 
 
+def _decode_audio_bytes_soundfile(
+    audio_bytes: bytes,
+    *,
+    filename: str,
+) -> ProcessedAudio:
+    """Decode audio bytes in-memory with soundfile and normalize to 16 kHz mono float32."""
+    try:
+        samples, orig_sr = sf.read(
+            io.BytesIO(audio_bytes), dtype="float32", always_2d=False
+        )
+    except sf.LibsndfileError:
+        return load_audio_bytes(audio_bytes, filename=filename)
+
+    arr = np.asarray(samples, dtype=np.float32)
+    orig_channels = 1 if arr.ndim == 1 else int(arr.shape[1])
+    if arr.ndim > 1:
+        arr = arr.mean(axis=1, dtype=np.float32)
+
+    if orig_sr != TARGET_SAMPLE_RATE:
+        divisor = math.gcd(int(orig_sr), TARGET_SAMPLE_RATE)
+        up = TARGET_SAMPLE_RATE // divisor
+        down = int(orig_sr) // divisor
+        arr = resample_poly(arr, up=up, down=down).astype(np.float32, copy=False)
+
+    clean = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
+    clean = np.clip(clean, -1.0, 1.0).astype(np.float32, copy=False)
+    duration_sec = float(clean.shape[0]) / float(TARGET_SAMPLE_RATE)
+
+    return ProcessedAudio(
+        samples=clean,
+        sample_rate=TARGET_SAMPLE_RATE,
+        duration_sec=duration_sec,
+        original_sample_rate=int(orig_sr),
+        original_channels=orig_channels,
+    )
+
+
+def _open_eval_dataset(
+    dataset_name: str,
+    config_name: str,
+    split: str,
+) -> Any:
+    """Load dataset from locally cached Hugging Face parquet when available, else stream."""
+    parquet_rel_path = f"parquet-data/{config_name}/{split}-00000-of-00001.parquet"
+    for local_only in (True, False):
+        try:
+            parquet_path = hf_hub_download(
+                dataset_name,
+                parquet_rel_path,
+                repo_type="dataset",
+                local_files_only=local_only,
+            )
+            logger.info("Loading local parquet dataset from %s", parquet_path)
+            ds = load_dataset("parquet", data_files=parquet_path, split="train")
+            return ds.cast_column("audio", Audio(decode=False))
+        except Exception as exc:
+            if not local_only:
+                logger.info(
+                    "Parquet load unavailable (%s); falling back to streaming.",
+                    exc,
+                )
+
+    logger.info(
+        "Streaming dataset '%s' (%s, split=%s)...",
+        dataset_name,
+        config_name,
+        split,
+    )
+    ds = load_dataset(dataset_name, config_name, split=split, streaming=True)
+    return ds.cast_column("audio", Audio(decode=False))
+
+
 def load_heldout_samples(
     *,
     dataset_name: str,
@@ -70,16 +150,8 @@ def load_heldout_samples(
     limit: int | None,
     text_field: str,
 ) -> tuple[list[EvalSample], int]:
-    """Stream held-out test samples and decode audio via audio_processor."""
-    logger.info(
-        "Streaming dataset '%s' (%s, split=%s, limit=%s)...",
-        dataset_name,
-        config_name,
-        split,
-        limit,
-    )
-    ds = load_dataset(dataset_name, config_name, split=split, streaming=True)
-    ds = ds.cast_column("audio", Audio(decode=False))
+    """Load held-out test samples and decode audio with soundfile via Audio(decode=False)."""
+    ds = _open_eval_dataset(dataset_name, config_name, split)
 
     samples: list[EvalSample] = []
     skipped_empty_refs = 0
@@ -99,7 +171,7 @@ def load_heldout_samples(
         audio_path = audio_info.get("path") or f"sample_{idx}.wav"
 
         if audio_bytes is not None:
-            processed = load_audio_bytes(
+            processed = _decode_audio_bytes_soundfile(
                 audio_bytes,
                 filename=Path(str(audio_path)).name,
             )
@@ -121,6 +193,11 @@ def load_heldout_samples(
     return samples, skipped_empty_refs
 
 
+def _current_rss_mb(process: psutil.Process) -> float:
+    """Return current process resident set size in MiB."""
+    return process.memory_info().rss / (1024**2)
+
+
 def evaluate_model(
     service: SpeechService,
     model_size: str,
@@ -130,9 +207,13 @@ def evaluate_model(
     vad_filter: bool,
 ) -> dict[str, Any]:
     """Run transcription on all samples for a single model size and compute WER/CER."""
+    process = psutil.Process()
+    peak_rss_mb = _current_rss_mb(process)
+
     load_t0 = time.perf_counter()
     service.load_model(model_size)
     model_load_time_sec = round(time.perf_counter() - load_t0, 4)
+    peak_rss_mb = max(peak_rss_mb, _current_rss_mb(process))
 
     refs: list[str] = []
     hyps: list[str] = []
@@ -150,6 +231,7 @@ def evaluate_model(
             language="ta",
             task="transcribe",
         )
+        peak_rss_mb = max(peak_rss_mb, _current_rss_mb(process))
         hyp_raw = (result.tamil_text or "").strip()
         hyp_norm = normalize_tamil_text(hyp_raw)
 
@@ -174,6 +256,9 @@ def evaluate_model(
     wall_time_sec = round(time.perf_counter() - eval_t0, 4)
     wer_pct = round(100.0 * float(jiwer.wer(refs, hyps)), 4)
     cer_pct = round(100.0 * float(jiwer.cer(refs, hyps)), 4)
+    avg_latency_sec = (
+        round(total_infer_sec / len(samples), 4) if samples else 0.0
+    )
     rtf = (
         round(total_infer_sec / total_audio_sec, 4) if total_audio_sec > 0 else 0.0
     )
@@ -187,8 +272,10 @@ def evaluate_model(
         "model_load_time_sec": model_load_time_sec,
         "total_audio_duration_sec": round(total_audio_sec, 4),
         "total_inference_time_sec": round(total_infer_sec, 4),
+        "avg_latency_sec": avg_latency_sec,
         "wall_time_sec": wall_time_sec,
         "real_time_factor": rtf,
+        "peak_rss_mb": round(peak_rss_mb, 2),
         "samples": sample_records,
     }
 
@@ -302,13 +389,14 @@ def main(argv: list[str] | None = None) -> int:
             vad_filter=vad_filter,
         )
         logger.info(
-            "Model=%s | N=%d | WER=%.2f%% | CER=%.2f%% | RTF=%.3f | Infer=%.2fs",
+            "Model=%s | N=%d | WER=%.2f%% | CER=%.2f%% | AvgLat=%.2fs | RTF=%.3f | PeakRSS=%.1f MiB",
             res["model_id"],
             res["num_samples"],
             res["wer_percent"],
             res["cer_percent"],
+            res["avg_latency_sec"],
             res["real_time_factor"],
-            res["total_inference_time_sec"],
+            res["peak_rss_mb"],
         )
         model_results.append(res)
 

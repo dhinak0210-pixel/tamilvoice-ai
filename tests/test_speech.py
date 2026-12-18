@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -120,13 +121,19 @@ def test_chunk_audio_short_and_long() -> None:
     assert chunks[-1][1].shape[0] == 16000 * 9
 
 
-def test_load_speech_config_from_yaml() -> None:
+def test_load_speech_config_from_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MAX_LOADED_ASR_MODELS", raising=False)
     cfg = load_speech_config()
-    assert cfg.default_model_size == "small"
+    assert cfg.default_model_size == "tamil-small"
     assert cfg.language == "ta"
     assert cfg.default_task == "transcribe"
     assert cfg.device == "cpu"
     assert cfg.compute_type == "int8"
+    assert cfg.max_loaded_models == 1
+
+    monkeypatch.setenv("MAX_LOADED_ASR_MODELS", "2")
+    cfg_env = load_speech_config()
+    assert cfg_env.max_loaded_models == 2
 
 
 def test_speech_service_transcribe_and_translate_mocked(
@@ -174,13 +181,110 @@ def test_speech_service_transcribe_and_translate_mocked(
     assert transcribe_calls[0]["language"] == "ta"
     assert transcribe_calls[0]["task"] == "transcribe"
 
-    # Second call reuses cached model and supports task="translate"
-    tr_result = service.translate_audio_to_english(wav_path)
+    # Second call reuses cached model and supports task="translate" via translate_direct
+    tr_result = service.translate_direct(wav_path)
     assert len(init_calls) == 1
     assert tr_result.tamil_text is None
     assert tr_result.english_text == "Hello Tamil"
+    assert tr_result.text == "Hello Tamil"
     assert tr_result.task == "translate"
     assert tr_result.to_dict()["english_text"] == "Hello Tamil"
+
+
+def test_speech_service_lru_eviction(monkeypatch: pytest.MonkeyPatch) -> None:
+    loaded_sources: list[str] = []
+
+    class FakeWhisperModel:
+        def __init__(self, model_source: str, **kwargs: object) -> None:
+            loaded_sources.append(model_source)
+
+    monkeypatch.setattr("tamilvoice.asr.speech_service.WhisperModel", FakeWhisperModel)
+
+    # max_loaded_models=1 evicts the previous model on loading a new one
+    service = SpeechService(
+        SpeechServiceConfig(default_model_size="tiny", max_loaded_models=1)
+    )
+    service.load_model("tiny")
+    assert service.is_loaded("tiny")
+    assert not service.is_loaded("base")
+
+    service.load_model("base")
+    assert not service.is_loaded("tiny")
+    assert service.is_loaded("base")
+
+    # max_loaded_models=2 evicts the least-recently-used model
+    service_two = SpeechService(
+        SpeechServiceConfig(default_model_size="tiny", max_loaded_models=2)
+    )
+    service_two.load_model("tiny")
+    service_two.load_model("base")
+    # Access "tiny" again to mark it as most-recently-used
+    service_two.load_model("tiny")
+    # Loading "small" should evict "base" (LRU), keeping "tiny" and "small"
+    service_two.load_model("small")
+    assert service_two.is_loaded("tiny")
+    assert not service_two.is_loaded("base")
+    assert service_two.is_loaded("small")
+    assert loaded_sources == ["tiny", "base", "tiny", "base", "small"]
+
+
+def test_speech_service_is_loaded_thread_safe_and_non_blocking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started_tiny = threading.Event()
+    release_tiny = threading.Event()
+
+    class SlowFakeWhisperModel:
+        def __init__(self, model_source: str, **kwargs: object) -> None:
+            if model_source == "tiny":
+                started_tiny.set()
+                assert release_tiny.wait(timeout=5.0)
+
+    monkeypatch.setattr(
+        "tamilvoice.asr.speech_service.WhisperModel", SlowFakeWhisperModel
+    )
+
+    service = SpeechService(
+        SpeechServiceConfig(default_model_size="tiny", max_loaded_models=2)
+    )
+    errors: list[BaseException] = []
+
+    def load_tiny() -> None:
+        try:
+            service.load_model("tiny")
+        except BaseException as exc:  # pragma: no cover - defensive
+            errors.append(exc)
+
+    loader = threading.Thread(target=load_tiny)
+    loader.start()
+    assert started_tiny.wait(timeout=2.0)
+
+    # While "tiny" is still loading, is_loaded() and loading "base" must not block
+    assert not service.is_loaded("tiny")
+    service.load_model("base")
+    assert service.is_loaded("base")
+
+    # Hammer is_loaded() from multiple threads concurrently before releasing "tiny"
+    def check_loaded() -> None:
+        try:
+            for _ in range(50):
+                service.is_loaded("tiny")
+                service.is_loaded("base")
+        except BaseException as exc:  # pragma: no cover - defensive
+            errors.append(exc)
+
+    checkers = [threading.Thread(target=check_loaded) for _ in range(4)]
+    for t in checkers:
+        t.start()
+
+    release_tiny.set()
+    loader.join(timeout=2.0)
+    for t in checkers:
+        t.join(timeout=2.0)
+
+    assert not errors
+    assert service.is_loaded("tiny")
+    assert service.is_loaded("base")
 
 
 def test_speech_service_rejects_invalid_model_or_task() -> None:

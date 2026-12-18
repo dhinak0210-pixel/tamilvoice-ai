@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --shell /bin/bash appuser \
-    && mkdir -p /home/appuser/.cache/huggingface \
+    && mkdir -p /home/appuser/.cache/huggingface /home/appuser/.cache/tamilvoice \
     && chown -R appuser:appuser /home/appuser
 
 WORKDIR /app
@@ -19,8 +19,8 @@ WORKDIR /app
 RUN pip install --no-cache-dir --default-timeout=300 --retries=10 \
     --index-url https://download.pytorch.org/whl/cpu "torch>=2.2.0"
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir --default-timeout=300 --retries=10 -r requirements.txt
+COPY requirements-prod.txt .
+RUN pip install --no-cache-dir --default-timeout=300 --retries=10 -r requirements-prod.txt
 
 COPY --chown=appuser:appuser pyproject.toml README.md ./
 COPY --chown=appuser:appuser src/ ./src/
@@ -35,6 +35,6 @@ USER appuser
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+    CMD python3 -c "import os, urllib.request; port = os.environ.get('PORT', '8000'); urllib.request.urlopen(f'http://127.0.0.1:{port}/api/ready', timeout=3)"
 
-CMD ["sh", "-c", "uvicorn tamilvoice.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "exec uvicorn tamilvoice.api.main:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-graceful-shutdown 15"]

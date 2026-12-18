@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import psutil
 import sacrebleu
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -121,11 +122,14 @@ def evaluate_translation(
     )
 
     service = TamilTranslatorService(config=cfg)
+    process = psutil.Process()
+    peak_rss_mb = process.memory_info().rss / (1024**2)
 
     logger.info("Loading model %s on device=%s...", cfg.model_id, cfg.device)
     load_start = time.perf_counter()
     service.load()
     load_time_sec = round(time.perf_counter() - load_start, 4)
+    peak_rss_mb = max(peak_rss_mb, process.memory_info().rss / (1024**2))
     logger.info("Model loaded in %.4f s", load_time_sec)
 
     evaluated: list[EvaluatedExample] = []
@@ -135,6 +139,7 @@ def evaluate_translation(
 
     for idx, ex in enumerate(examples, start=1):
         res = service.translate_text(ex.tamil, source_lang="ta", target_lang="en")
+        peak_rss_mb = max(peak_rss_mb, process.memory_info().rss / (1024**2))
         pred = res.english_text
         latency = res.processing_time_sec
         sent_chrf = round(
@@ -193,6 +198,7 @@ def evaluate_translation(
             "mean_per_example_sec": mean_latency_sec,
             "min_per_example_sec": min_latency_sec,
             "max_per_example_sec": max_latency_sec,
+            "peak_rss_mb": round(peak_rss_mb, 2),
         },
         "human_review_checklist_rubric": {
             "criteria": [
@@ -222,6 +228,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--eval-file",
+        "--input-json",
+        dest="eval_file",
         type=Path,
         default=PROJECT_ROOT / "configs" / "bilingual_eval.json",
         help="Path to bilingual Tamil-English evaluation JSON.",
@@ -234,6 +242,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--output",
+        "--output-json",
+        dest="output",
         type=Path,
         default=PROJECT_ROOT / "reports" / "translation_eval_results.json",
         help="Path to save structured JSON evaluation results.",

@@ -67,8 +67,8 @@ class TextTranslateRequest(BaseModel):
     """Request payload for POST /api/translate/text."""
 
     text: str = Field(..., min_length=1, max_length=5000)
-    source_lang: str = Field(default="ta")
-    target_lang: str = Field(default="en")
+    source_lang: Literal["ta"] = Field(default="ta")
+    target_lang: Literal["en"] = Field(default="en")
 
     @field_validator("text")
     @classmethod

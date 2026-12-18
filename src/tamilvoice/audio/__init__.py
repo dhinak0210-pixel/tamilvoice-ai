@@ -8,11 +8,13 @@ from tamilvoice.audio.audio_processor import (
     SUPPORTED_AUDIO_EXTENSIONS,
     TARGET_SAMPLE_RATE,
     AudioProcessingError,
+    AudioValidationError,
     ProcessedAudio,
     chunk_audio,
     load_audio,
     load_audio_bytes,
     save_wav,
+    validate_audio_magic_bytes,
     validate_extension,
 )
 
@@ -22,10 +24,12 @@ __all__ = [
     "SUPPORTED_AUDIO_EXTENSIONS",
     "TARGET_SAMPLE_RATE",
     "AudioProcessingError",
+    "AudioValidationError",
     "ProcessedAudio",
     "chunk_audio",
     "load_audio",
     "load_audio_bytes",
     "save_wav",
+    "validate_audio_magic_bytes",
     "validate_extension",
 ]

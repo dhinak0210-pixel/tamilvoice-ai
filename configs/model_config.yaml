@@ -2,11 +2,14 @@
 # Zero-budget CPU-optimized defaults for AMD Ryzen 5 / 12 GiB RAM
 
 asr:
-  default_model_size: small
+  # vasista22/whisper-tamil-small (apache-2.0, auto-converted to CTranslate2 int8)
+  default_model_size: tamil-small
   supported_models:
     - tiny
     - base
     - small
+    - tamil-small
+    - tamilvoice-finetuned
   model_id_prefix: "faster-whisper-"
   language: ta
   default_task: transcribe
@@ -19,6 +22,7 @@ asr:
   vad_parameters:
     min_silence_duration_ms: 500
   chunk_length_sec: 30
+  max_loaded_models: 1
 
 audio:
   target_sample_rate: 16000

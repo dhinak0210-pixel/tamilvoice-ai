@@ -401,3 +401,150 @@ def test_frontend_static_mount() -> None:
         assert res_js.status_code == 200
         assert "/api/transcribe" in res_js.text
 
+
+def test_ready_endpoint_200_and_503(tmp_path: Path) -> None:
+    settings = Settings(frontend_dir=tmp_path / "missing_frontend")
+    ready_app = create_app(
+        settings=settings,
+        speech_service=MockSpeechService(),
+        translator_service=MockTranslatorService(),
+    )
+    with TestClient(ready_app) as test_client:
+        res = test_client.get("/api/ready")
+        assert res.status_code == 200
+        assert res.json() == {"ready": True}
+
+    degraded_app = create_app(
+        settings=settings,
+        speech_service=MockSpeechService(),
+        translator_service=None,
+    )
+    # Bypass lifespan auto-initialization to simulate uninitialized/degraded state
+    test_client = TestClient(degraded_app)
+    res_ready = test_client.get("/api/ready")
+    assert res_ready.status_code == 503
+    assert res_ready.json() == {"ready": False}
+
+    res_health = test_client.get("/api/health")
+    assert res_health.status_code == 200
+    assert res_health.json()["status"] == "degraded"
+
+
+def test_metrics_endpoint(client: TestClient) -> None:
+    client.post(
+        "/api/translate/text",
+        json={"text": "வணக்கம்", "source_lang": "ta", "target_lang": "en"},
+    )
+    res = client.get("/metrics")
+    assert res.status_code == 200
+    assert "tamilvoice_requests_total" in res.text
+    assert "tamilvoice_inference_duration_seconds" in res.text
+    assert "tamilvoice_active_requests" in res.text
+    assert "tamilvoice_errors_total" in res.text
+
+
+def test_security_headers_present(client: TestClient) -> None:
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.headers["X-Content-Type-Options"] == "nosniff"
+    assert res.headers["X-Frame-Options"] == "DENY"
+    assert res.headers["Referrer-Policy"] == "no-referrer"
+    assert res.headers["Permissions-Policy"] == "microphone=(self)"
+    assert "default-src 'self'" in res.headers["Content-Security-Policy"]
+
+
+def test_error_responses_sanitize_internal_paths(tmp_path: Path) -> None:
+    class _LeakingSpeechService(MockSpeechService):
+        def transcribe(self, *_args: Any, **_kwargs: Any) -> TranscriptionResult:
+            raise RuntimeError("Failed loading weights at /home/secret/models/whisper.bin")
+
+    class _LeakingTranslatorService(MockTranslatorService):
+        def translate_text(
+            self, _text: str, source_lang: str = "ta", target_lang: str = "en"
+        ) -> TextTranslationResult:
+            raise OSError("Missing cache file /tmp/hf_cache/model.safetensors")
+
+    settings = Settings(frontend_dir=tmp_path / "missing_frontend")
+    app = create_app(
+        settings=settings,
+        speech_service=_LeakingSpeechService(),
+        translator_service=_LeakingTranslatorService(),
+    )
+    with TestClient(app) as test_client:
+        wav_bytes = _make_wav_bytes(0.4)
+        res_asr = test_client.post(
+            "/api/transcribe",
+            files={"file": ("sample.wav", wav_bytes, "audio/wav")},
+        )
+        assert res_asr.status_code == 503
+        assert "/home/" not in res_asr.json()["detail"]
+        assert "/tmp/" not in res_asr.json()["detail"]
+
+        res_text = test_client.post(
+            "/api/translate/text",
+            json={"text": "வணக்கம்", "source_lang": "ta", "target_lang": "en"},
+        )
+        assert res_text.status_code == 503
+        assert "/tmp/" not in res_text.json()["detail"]
+        assert "/home/" not in res_text.json()["detail"]
+
+        # Corrupt audio bytes -> 400 with no internal path leakage
+        res_bad = test_client.post(
+            "/api/transcribe",
+            files={"file": ("bad.wav", b"not-a-valid-wav-payload", "audio/wav")},
+        )
+        assert res_bad.status_code == 400
+        assert "/tmp/" not in res_bad.json()["detail"]
+        assert "/home/" not in res_bad.json()["detail"]
+
+
+def test_rate_limiting_returns_429(tmp_path: Path) -> None:
+    settings = Settings(
+        rate_limit_text="2/minute",
+        frontend_dir=tmp_path / "missing_frontend",
+    )
+    app = create_app(
+        settings=settings,
+        speech_service=MockSpeechService(),
+        translator_service=MockTranslatorService(),
+    )
+    with TestClient(app) as test_client:
+        payload = {"text": "வணக்கம்", "source_lang": "ta", "target_lang": "en"}
+        assert test_client.post("/api/translate/text", json=payload).status_code == 200
+        assert test_client.post("/api/translate/text", json=payload).status_code == 200
+        res3 = test_client.post("/api/translate/text", json=payload)
+        assert res3.status_code == 429
+        assert res3.json()["error_code"] == "RATE_LIMITED"
+
+
+def test_optional_api_key_enforcement(tmp_path: Path) -> None:
+    settings = Settings(
+        api_key="super-secret-key",
+        frontend_dir=tmp_path / "missing_frontend",
+    )
+    app = create_app(
+        settings=settings,
+        speech_service=MockSpeechService(),
+        translator_service=MockTranslatorService(),
+    )
+    with TestClient(app) as test_client:
+        payload = {"text": "வணக்கம்", "source_lang": "ta", "target_lang": "en"}
+        res_missing = test_client.post("/api/translate/text", json=payload)
+        assert res_missing.status_code == 401
+        assert res_missing.json()["error_code"] == "UNAUTHORIZED"
+
+        res_wrong = test_client.post(
+            "/api/translate/text",
+            json=payload,
+            headers={"X-API-Key": "wrong-key"},
+        )
+        assert res_wrong.status_code == 401
+
+        res_ok = test_client.post(
+            "/api/translate/text",
+            json=payload,
+            headers={"X-API-Key": "super-secret-key"},
+        )
+        assert res_ok.status_code == 200
+
+

@@ -1,7 +1,7 @@
 # TamilVoice AI — Final Project Report
 
 **Date:** 2026-12-17  
-**Workspace:** `/home/dhina/Low-Resource Speech Transcription`  
+**Workspace:** `.` (repository root)  
 **Budget:** Strict Zero Cost (100% open-source, local CPU inference, no paid APIs or cloud services)
 
 ---

@@ -6,6 +6,7 @@ import logging
 import os
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,13 @@ class TranscriptionResult:
     language: str = "ta"
     task: str = "transcribe"
 
+    @property
+    def text(self) -> str:
+        """Primary text output for protocol compatibility."""
+        if self.tamil_text is not None:
+            return self.tamil_text
+        return self.english_text or ""
+
     def to_dict(self) -> dict[str, Any]:
         """Convert result to a JSON-serializable dictionary."""
         return asdict(self)
@@ -70,7 +78,7 @@ class TranscriptionResult:
 class SpeechServiceConfig:
     """Configuration for Faster-Whisper Tamil ASR."""
 
-    default_model_size: str = "small"
+    default_model_size: str = "tamil-small"
     language: str = "ta"
     default_task: str = "transcribe"
     device: str = "cpu"
@@ -85,8 +93,21 @@ class SpeechServiceConfig:
     chunk_length_sec: int = 30
     max_upload_mb: float = 25.0
     max_duration_sec: float = 300.0
+    max_loaded_models: int = 1
     download_root: str | None = None
     local_files_only: bool = False
+
+
+def _resolve_max_loaded_models(configured: int = 1) -> int:
+    """Resolve max_loaded_models from MAX_LOADED_ASR_MODELS env var or config."""
+    env_val = os.environ.get("MAX_LOADED_ASR_MODELS")
+    if env_val is not None and env_val.strip() != "":
+        value = int(env_val)
+    else:
+        value = int(configured)
+    if value < 1:
+        raise ValueError(f"max_loaded_models must be >= 1, got {value}.")
+    return value
 
 
 def load_speech_config(config_path: str | Path | None = None) -> SpeechServiceConfig:
@@ -96,14 +117,16 @@ def load_speech_config(config_path: str | Path | None = None) -> SpeechServiceCo
         logger.warning(
             "Config file %s not found; using default SpeechServiceConfig.", path
         )
-        return SpeechServiceConfig()
+        return SpeechServiceConfig(
+            max_loaded_models=_resolve_max_loaded_models(1),
+        )
 
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     asr_cfg = raw.get("asr", {})
     audio_cfg = raw.get("audio", {})
 
     return SpeechServiceConfig(
-        default_model_size=str(asr_cfg.get("default_model_size", "small")),
+        default_model_size=str(asr_cfg.get("default_model_size", "tamil-small")),
         language=str(asr_cfg.get("language", "ta")),
         default_task=str(asr_cfg.get("default_task", "transcribe")),
         device=str(asr_cfg.get("device", "cpu")),
@@ -118,6 +141,9 @@ def load_speech_config(config_path: str | Path | None = None) -> SpeechServiceCo
         chunk_length_sec=int(asr_cfg.get("chunk_length_sec", 30)),
         max_upload_mb=float(audio_cfg.get("max_upload_mb", 25.0)),
         max_duration_sec=float(audio_cfg.get("max_duration_sec", 300.0)),
+        max_loaded_models=_resolve_max_loaded_models(
+            int(asr_cfg.get("max_loaded_models", 1))
+        ),
     )
 
 
@@ -125,10 +151,20 @@ class SpeechService:
     """Thread-safe Faster-Whisper wrapper optimized for CPU Tamil speech recognition."""
 
     def __init__(self, config: SpeechServiceConfig | None = None) -> None:
-        self.config = config or SpeechServiceConfig()
+        if config is None:
+            self.config = SpeechServiceConfig(
+                max_loaded_models=_resolve_max_loaded_models(1),
+            )
+        else:
+            if config.max_loaded_models < 1:
+                raise ValueError(
+                    f"max_loaded_models must be >= 1, got {config.max_loaded_models}."
+                )
+            self.config = config
         self._validate_model_size(self.config.default_model_size)
-        self._models: dict[str, WhisperModel] = {}
-        self._lock = threading.Lock()
+        self._models: OrderedDict[str, WhisperModel] = OrderedDict()
+        self._registry_lock = threading.Lock()
+        self._model_locks: dict[str, threading.Lock] = {}
 
     @classmethod
     def from_config(cls, config_path: str | Path | None = None) -> SpeechService:
@@ -153,10 +189,20 @@ class SpeechService:
             )
         return task
 
+    def _get_model_lock(self, model_size: str) -> threading.Lock:
+        """Return the per-model lock, creating it under _registry_lock if absent."""
+        with self._registry_lock:
+            lock = self._model_locks.get(model_size)
+            if lock is None:
+                lock = threading.Lock()
+                self._model_locks[model_size] = lock
+            return lock
+
     def is_loaded(self, model_size: str | None = None) -> bool:
         """Return True if the specified (or default) model size is already loaded."""
         target = model_size or self.config.default_model_size
-        return target in self._models
+        with self._registry_lock:
+            return target in self._models
 
     def _resolve_model_source(self, model_size: str) -> str:
         """Resolve a model_size key to a Faster-Whisper model ID or local CT2 directory."""
@@ -199,30 +245,51 @@ class SpeechService:
         return str(target_dir)
 
     def load_model(self, model_size: str | None = None) -> WhisperModel:
-        """Lazily load and cache a Faster-Whisper model in a thread-safe manner."""
+        """Lazily load and cache a Faster-Whisper model with per-model locks and LRU eviction."""
         resolved_size = self._validate_model_size(
             model_size or self.config.default_model_size
         )
-        with self._lock:
-            if resolved_size not in self._models:
-                model_source = self._resolve_model_source(resolved_size)
-                logger.info(
-                    "Loading Faster-Whisper model '%s' (device=%s, compute_type=%s, threads=%d)",
-                    resolved_size,
-                    self.config.device,
-                    self.config.compute_type,
-                    self.config.cpu_threads,
-                )
-                self._models[resolved_size] = WhisperModel(
-                    model_source,
-                    device=self.config.device,
-                    compute_type=self.config.compute_type,
-                    cpu_threads=self.config.cpu_threads,
-                    num_workers=self.config.num_workers,
-                    download_root=self.config.download_root,
-                    local_files_only=self.config.local_files_only,
-                )
-            return self._models[resolved_size]
+        with self._registry_lock:
+            if resolved_size in self._models:
+                self._models.move_to_end(resolved_size)
+                return self._models[resolved_size]
+
+        model_lock = self._get_model_lock(resolved_size)
+        with model_lock:
+            with self._registry_lock:
+                if resolved_size in self._models:
+                    self._models.move_to_end(resolved_size)
+                    return self._models[resolved_size]
+
+            model_source = self._resolve_model_source(resolved_size)
+            logger.info(
+                "Loading Faster-Whisper model '%s' (device=%s, compute_type=%s, threads=%d)",
+                resolved_size,
+                self.config.device,
+                self.config.compute_type,
+                self.config.cpu_threads,
+            )
+            model = WhisperModel(
+                model_source,
+                device=self.config.device,
+                compute_type=self.config.compute_type,
+                cpu_threads=self.config.cpu_threads,
+                num_workers=self.config.num_workers,
+                download_root=self.config.download_root,
+                local_files_only=self.config.local_files_only,
+            )
+
+            with self._registry_lock:
+                self._models[resolved_size] = model
+                self._models.move_to_end(resolved_size)
+                while len(self._models) > self.config.max_loaded_models:
+                    evicted_size, _evicted_model = self._models.popitem(last=False)
+                    logger.info(
+                        "Evicted LRU Whisper model '%s' (max_loaded_models=%d).",
+                        evicted_size,
+                        self.config.max_loaded_models,
+                    )
+                return model
 
     def _prepare_audio(
         self, audio: str | Path | np.ndarray
@@ -325,6 +392,24 @@ class SpeechService:
             task=resolved_task,
         )
 
+    def translate_direct(
+        self,
+        audio: str | Path | np.ndarray,
+        *,
+        model_size: str | None = None,
+        beam_size: int | None = None,
+        vad_filter: bool | None = None,
+    ) -> TranscriptionResult:
+        """Translate Tamil speech directly to English via Whisper task='translate'."""
+        return self.transcribe(
+            audio,
+            model_size=model_size,
+            beam_size=beam_size,
+            vad_filter=vad_filter,
+            language=self.config.language,
+            task="translate",
+        )
+
     def translate_audio_to_english(
         self,
         audio: str | Path | np.ndarray,
@@ -334,11 +419,9 @@ class SpeechService:
         vad_filter: bool | None = None,
     ) -> TranscriptionResult:
         """Convenience helper for Whisper direct Tamil-audio-to-English translation."""
-        return self.transcribe(
+        return self.translate_direct(
             audio,
             model_size=model_size,
             beam_size=beam_size,
             vad_filter=vad_filter,
-            language=self.config.language,
-            task="translate",
         )

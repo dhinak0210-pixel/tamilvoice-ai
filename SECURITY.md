@@ -1,31 +1,13 @@
-# Security & Privacy Policy — TamilVoice AI
+# Security Policy — TamilVoice AI
 
-TamilVoice AI processes Tamil voice recordings and transcripts locally with a strict zero-budget, privacy-first design.
+## 1. Private Audio & Secret Protection
+- `.gitignore` and `.dockerignore` exclude `.env*`, `.venv/`, `data/private/`, `data/raw/`, `outputs/`, and audio extensions (`*.wav`, `*.mp3`, `*.flac`, `*.ogg`, `*.webm`, `*.m4a`).
+- API logs record `request_id`, `duration_sec`, `processing_time_sec`, and `strategy` without raw transcripts or filenames.
+- Client `400`/`503`/`500` responses sanitize internal paths (`/tmp/`, `/home/`) so filesystem details are logged server-side only.
 
-## 1. Private Recording Protection
-
-- **Git & Docker Exclusions:** Raw and private audio directories (`data/private/`, `data/raw/`, `outputs/`) and audio file extensions (`*.wav`, `*.mp3`, `*.flac`, `*.ogg`, `*.webm`, `*.m4a`) are excluded in both `.gitignore` and `.dockerignore` so private recordings are never committed to version control or copied into Docker build contexts.
-- **No Unintended Remote Uploads:** All ASR and translation inference runs locally. No audio or transcript is sent to paid third-party APIs, and `push_to_hub` is not enabled for private datasets.
-- **Privacy-Safe Logging:** Application logs and CI/evaluation artifacts must not dump raw private transcripts, speaker identifiers, or local user directory paths containing PII.
-
-## 2. Audio Upload Limits & Input Validation
-
-The FastAPI backend (`src/tamilvoice/api/main.py` and `src/tamilvoice/audio/audio_processor.py`) enforces:
-- **Maximum Upload Size:** `25 MB` (`MAX_UPLOAD_MB=25` default), streamed in chunks with size enforcement before decoding.
-- **Maximum Audio Duration:** `300` seconds (`MAX_DURATION_SEC=300` default).
-- **Allowed Audio Extensions:** `.wav`, `.mp3`, `.ogg`, `.webm`, `.flac`, `.m4a`.
-- **Safe Temporary File Handling:** Uploaded audio is written to isolated temporary files and cleaned up in `try ... finally` blocks after inference completes.
-- **CORS Restriction:** Local origins (`http://127.0.0.1:8000`, `http://localhost:8000`) are configured by default.
-
-## 3. Container Hardening
-
-- **Non-Root Execution:** The `Dockerfile` creates and switches to a dedicated non-root user (`appuser`) before starting `uvicorn`.
-- **Minimal Base Image:** Uses `python:3.11-slim` with only required system audio libraries (`ffmpeg`, `libsndfile1`) and `--no-install-recommends`.
-- **No Baked Secrets or Weights:** `.env` files are excluded from `.dockerignore`, and Hugging Face model weights are mounted at runtime via a volume (`tamilvoice_hf_cache:/home/appuser/.cache/huggingface`).
-
-## 4. Zero-Secret Policy
-
-- Never hardcode `HF_TOKEN`, API keys, or credentials in `src/`, `frontend/`, `configs/`, `scripts/`, or workflows.
-- Pass optional credentials exclusively via environment variables at runtime.
-- GitHub Actions CI (`.github/workflows/ci.yml`) runs an automated secret-pattern scan on every push and pull request.
-- If a token is ever accidentally committed, revoke/rotate it immediately on the issuing platform and remove it from git history.
+## 2. Upload & Runtime Hardening
+- **Extension & Magic-Byte Validation**: Enforces `.wav`, `.mp3`, `.ogg`, `.webm`, `.flac`, `.m4a` plus container header inspection (`RIFF/WAVE`, `fLaC`, `OggS`, `ID3`/MPEG, WebM, `ftyp` M4A) before decoding.
+- **Size & Duration Limits**: 25 MB chunked upload cap (`413 FILE_TOO_LARGE`) and 300s duration cap with early PyAV sample-count abort against compressed audio decompression bombs.
+- **Rate Limiting & Concurrency**: Per-IP rate limiting via `slowapi` (`10/minute` audio, `30/minute` text → `429`) and bounded concurrency semaphore (`MAX_CONCURRENT_INFERENCES=2`).
+- **Optional Auth & Security Headers**: `TAMILVOICE_API_KEY` (`X-API-Key` verified with `hmac.compare_digest`), plus `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and `Content-Security-Policy`.
+- **Container**: Non-root `appuser` (`uid=1000`), `no-new-privileges:true`, `tmpfs: [/tmp]`, `pip-audit -r requirements-prod.txt` clean (`0` known CVEs).
