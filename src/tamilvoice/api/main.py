@@ -438,8 +438,9 @@ def create_app(
         )
 
     @application.get("/metrics")
-    def metrics() -> Response:
-        """Expose Prometheus metrics."""
+    def metrics(request: Request) -> Response:
+        """Expose Prometheus metrics (protected by X-API-Key when configured)."""
+        _verify_api_key(request, request.app.state.settings)
         return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     @application.post("/api/transcribe", response_model=TranscribeResponse)

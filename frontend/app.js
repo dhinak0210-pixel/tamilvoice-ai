@@ -177,6 +177,7 @@
     const isTextMode = mode === "translate_text";
     els.audioInputPanel.hidden = isTextMode;
     els.textInputPanel.hidden = !isTextMode;
+    els.limitHint.hidden = isTextMode;
     els.modelSelectorGroup.hidden = isTextMode;
     els.strategySelectorGroup.hidden = mode !== "translate_audio";
 
