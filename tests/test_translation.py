@@ -184,6 +184,7 @@ REVIEWED_BILINGUAL_CASES: list[tuple[str, tuple[str, ...]]] = [
 ]
 
 
+@pytest.mark.integration
 def test_real_tamil_text_to_english_bilingual_cases(
     real_translator: TamilTranslatorService,
 ) -> None:
@@ -199,6 +200,7 @@ def test_real_tamil_text_to_english_bilingual_cases(
         )
 
 
+@pytest.mark.integration
 def test_real_audio_to_english_integration(
     real_translator: TamilTranslatorService,
     tmp_path: Path,
